@@ -6,5 +6,8 @@
     "cmake.useCMakePresets": "always",
     "cmake.configureArgs": [
         "-DCMAKE_COMMAND=cube-cmake"
+    ],
+    "clangd.arguments": [
+        "--query-driver=**/arm-none-eabi-*"
     ]
 }
