@@ -50,6 +50,9 @@ void car_move(int v_x, int v_y, int w) {
 
 // 输入为x轴需要移动的距离,单位是mm
 void car_move_distance_x(float x) {
+    if (x == 0.0f) {
+        return;
+    }
     int speed[5];
     int dt = 5;
     int v_x;
@@ -88,6 +91,9 @@ void car_move_distance_x(float x) {
 
 // 输入为y轴需要移动的距离,单位是mm
 void car_move_distance_y(float y) {
+    if (y == 0.0f) {
+        return;
+    }
     int speed[5];
     int dt = 5;
     int v_y;

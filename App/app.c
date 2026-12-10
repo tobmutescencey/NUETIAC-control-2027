@@ -1075,9 +1075,6 @@ void wait_vision_reply(uint8_t message, uint16_t time) {
  * @retval   无
  */
 void imu_PeriodElapsed(void) {
-    if ((__HAL_TIM_GET_FLAG(&htim5, TIM_FLAG_UPDATE) != RESET)
-        && (__HAL_TIM_GET_IT_SOURCE(&htim5, TIM_IT_UPDATE) != RESET)) {
-        imu_scan(fAcc, fGyro, fAngle);
-        __HAL_TIM_CLEAR_IT(&htim5, TIM_IT_UPDATE);
-    }
+    /* HAL_TIM_IRQHandler 在调用回调前已清除 UIF，不能再次检查 UIF。 */
+    imu_scan(fAcc, fGyro, fAngle);
 }

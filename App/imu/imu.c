@@ -1,5 +1,6 @@
 #include "board_hal.h"
 #include "delay.h"
+#include "imu.h"
 #include "timer.h"
 #include "uart_hal.h"                 // Device header
 #include "wit_c_sdk.h"
@@ -12,6 +13,8 @@
 extern UART_HandleTypeDef huart2;
 
 float realbaud                     = 0;
+volatile uint32_t imu_angle_count = 0;
+volatile uint32_t imu_angle_tick = 0;
 static volatile char s_cDataUpdate = 0, s_cCmd = 0xff;
 const uint32_t c_uiBaud[10] = {0, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600};
 static void CmdProcess(void);
@@ -23,11 +26,11 @@ void Usart2Init(unsigned int uiBaud); // 函数的提前声明
 
 void imu_init(void) {
     Timer_Init();
-    Usart2Init(115200);
     WitInit(WIT_PROTOCOL_NORMAL, 0x50);
     WitSerialWriteRegister(SensorUartSend);
     WitRegisterCallBack(SensorDataUpdata);
     WitDelayMsRegister(Delayms);
+    Usart2Init(115200);
     AutoScanSensor();
 }
 
@@ -177,7 +180,11 @@ static void SensorDataUpdata(uint32_t uiReg, uint32_t uiRegNum) {
             break;
             //            case Roll:
             //            case Pitch:
-        case Yaw: s_cDataUpdate |= ANGLE_UPDATE; break;
+        case Yaw:
+            s_cDataUpdate |= ANGLE_UPDATE;
+            imu_angle_tick = HAL_GetTick();
+            imu_angle_count++;
+            break;
         default: s_cDataUpdate |= READ_UPDATE; break;
         }
         uiReg++;
@@ -205,21 +212,29 @@ static void AutoScanSensor(void) {
 }
 
 void imu_scan(float* fAcc, float* fGyro, float* fAngle) {
-    int i;
-    float fAngle_tmp = 0;
-    if (s_cDataUpdate) {
-        for (i = 0; i < 3; i++) {
-            fAcc[i]  = sReg[AX + i] / 32768.0f * 16.0f;
-            fGyro[i] = sReg[GX + i] / 32768.0f * 2000.0f;
-        }
-        if (sReg[TEMP] - sReg[Roll] > 10 | sReg[Roll] - sReg[TEMP] > 10) {
-            fAngle[0]  = sReg[Roll] / 32768.0f * 180.0f;
-            fAngle_tmp = fAngle[0];
-        } else
-            fAngle[0] = fAngle_tmp;
-
-        for (i = 1; i < 3; i++) {
-            fAngle[i] = sReg[Roll + i] / 32768.0f * 180.0f;
-        }
+    int16_t acc[3], gyro[3], angle[3];
+    uint32_t primask = __get_PRIMASK();
+    /* USART2 优先级高于 PID：快照期间避免一半旧帧、一半新帧。 */
+    __disable_irq();
+    for (int i = 0; i < 3; i++) {
+        acc[i] = sReg[AX + i];
+        gyro[i] = sReg[GX + i];
+        angle[i] = sReg[Roll + i];
     }
+    __set_PRIMASK(primask);
+    for (int i = 0; i < 3; i++) {
+        fAcc[i] = acc[i] / 32768.0f * 16.0f;
+        fGyro[i] = gyro[i] / 32768.0f * 2000.0f;
+        fAngle[i] = angle[i] / 32768.0f * 180.0f;
+    }
+}
+
+uint8_t imu_yaw_is_fresh(uint32_t max_age_ms) {
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t count = imu_angle_count;
+    uint32_t last_tick = imu_angle_tick;
+    uint32_t now = HAL_GetTick();
+    __set_PRIMASK(primask);
+    return count != 0 && (uint32_t)(now - last_tick) <= max_age_ms;
 }
