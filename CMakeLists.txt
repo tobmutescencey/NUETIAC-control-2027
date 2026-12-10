@@ -59,8 +59,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     App/imu/imu.c
     App/imu/timer.c
     App/imu/wit_c_sdk.c
-    App/disp/ssd1306.c
-    App/disp/oled_graphics.c
     App/disp/disp.c
     App/time_OLED.c
     App/LED.c
@@ -109,9 +107,23 @@ add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
 
 find_program(OPENOCD_EXE openocd)
 if(OPENOCD_EXE)
+    set(OPENOCD_INTERFACE "interface/cmsis-dap.cfg" CACHE STRING "OpenOCD probe interface")
+    get_filename_component(OPENOCD_BIN_DIR "${OPENOCD_EXE}" DIRECTORY)
+    find_path(OPENOCD_SCRIPTS interface/cmsis-dap.cfg
+        HINTS "${OPENOCD_BIN_DIR}/../scripts"
+              "${OPENOCD_BIN_DIR}/../share/openocd/scripts"
+              ENV OPENOCD_SCRIPTS)
+    set(OPENOCD_SCRIPT_ARGS)
+    if(OPENOCD_SCRIPTS)
+        list(APPEND OPENOCD_SCRIPT_ARGS -s "${OPENOCD_SCRIPTS}")
+    endif()
     add_custom_target(flash
-        COMMAND ${OPENOCD_EXE} -f interface/stlink.cfg -f target/stm32f4x.cfg
-                -c "program $<TARGET_FILE:${CMAKE_PROJECT_NAME}> verify reset exit"
+        COMMAND "${OPENOCD_EXE}" ${OPENOCD_SCRIPT_ARGS} -f "${OPENOCD_INTERFACE}"
+                -c "transport select swd" -f target/stm32f4x.cfg
+                -c "adapter speed 1000"
+                -c "program {$<TARGET_FILE_NAME:${CMAKE_PROJECT_NAME}>} verify reset exit"
         DEPENDS ${CMAKE_PROJECT_NAME}
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        VERBATIM
         USES_TERMINAL)
 endif()
