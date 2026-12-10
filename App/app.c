@@ -469,14 +469,14 @@ void app_run(void) {
     } // 至此第二次定标完成
 
     // 物块平台抓物块
-    move_all(-60.0f, 1000, 200, 60, 1000, 200, 66, 13);
+    move_all(-60.0f, 1000, 200, 50, 1000, 200, 66, 13);
     gripper_close();
     // 色换放置第一个
     place_ring(task[3]);
     block_platform_set_slot(0x02);
     delay_ms1((int)lift_control(33, 2000, 240));
     // 物块平台抓物块
-    move_all(-60.0f, 1000, 200, 60, 1000, 200, 66, 13);
+    move_all(-60.0f, 1000, 200, 50, 1000, 200, 66, 13);
     gripper_close();
 
     // 色环放置第二个
@@ -484,7 +484,7 @@ void app_run(void) {
     block_platform_set_slot(0x03);
     delay_ms1((int)lift_control(33, 2000, 240));
     // 物块平台抓物块
-    move_all(-60.0f, 1000, 200, 60, 1000, 200, 66, 13);
+    move_all(-60.0f, 1000, 200, 50, 1000, 200, 66, 13);
     gripper_close();
 
     // 色环放置第三个
