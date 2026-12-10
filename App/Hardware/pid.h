@@ -14,14 +14,17 @@ typedef struct {
     float output, maxOutput;     // 输出、输出限幅
 } PID;
 
-extern int flag;
+extern volatile int flag;
 extern PID mypid;
-extern uint8_t motor_move_enable;
+extern volatile uint8_t motor_move_enable;
 extern uint8_t PID_control_flag;
+/* 1 = 航向帧缺失/超时，停车并锁住主流程，复位后重试。 */
+extern volatile uint8_t pid_imu_fault;
 extern float fAcc[3], fGyro[3], fAngle[3];
 void PID_DIL(int v_x, int v_y, int w, uint32_t time, float target);
 
 void PIDInit(void);
+void PID_Calc(PID* pid, float reference, float feedback);
 uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_choose);
 // 单位是mm
 void car_move_distance(float x, float y, int a_in, int speed_in);

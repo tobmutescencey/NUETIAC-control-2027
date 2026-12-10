@@ -176,10 +176,6 @@ void UART_HAL_ReceiveStart(UART_HandleTypeDef* huart) {
         if (HAL_UART_Receive_IT(huart, buffer, 1) != HAL_OK) {
             Error_Handler();
         }
-        /* SPL enabled RXNE only. Do not add error-only interrupts while PID
-         * deliberately masks RXNE. HAL still checks errors on an RXNE IRQ. */
-        __HAL_UART_DISABLE_IT(huart, UART_IT_PE);
-        __HAL_UART_DISABLE_IT(huart, UART_IT_ERR);
     }
 }
 
@@ -187,12 +183,12 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef* huart) {
     uint8_t byte;
     if (huart->Instance == USART1) {
         byte = uart1_rx_byte;
+        UART_HAL_ReceiveStart(huart);
         Serial_RxByte(byte);
-        /* Cube 的 USART1_IRQHandler 只调 HAL_UART_IRQHandler，不再经过 UART_HAL_IRQHandler
-         * 的收尾，所以重开接收挪到这里 */
-        HAL_UART_Receive_IT(&huart1, &uart1_rx_byte, 1);
     } else if (huart->Instance == USART2) {
         byte = uart2_rx_byte;
+        /* HAL 的单字节接收完成后会关闭 RXNE，必须逐字节重新挂接。 */
+        UART_HAL_ReceiveStart(huart);
         WitSerialDataIn(byte);
     }
 }
@@ -201,24 +197,10 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
     /* 原实现靠 UART_HAL_IRQHandler 的收尾重开；改成回调里自己重开，
      * 否则一次 ORE 就永久停收。 */
     __HAL_UART_CLEAR_OREFLAG(huart);
-    if (huart->Instance == USART1)
-        HAL_UART_Receive_IT(&huart1, &uart1_rx_byte, 1);
-    else if (huart->Instance == USART2)
-        HAL_UART_Receive_IT(&huart2, &uart2_rx_byte, 1);
+    UART_HAL_ReceiveStart(huart);
 }
 
 void UART_HAL_IRQHandler(UART_HandleTypeDef* huart) {
-    /* The original IRQ reads the byte even if PE/FE/NE/ORE accompanies RXNE.
-     * This HAL version otherwise skips RXNE for FE/NE with EIE disabled.
-     * Enable error recognition only within an already active RXNE interrupt:
-     * no extra error-only IRQ may run while PID masks USART2 RXNE. */
-    if (__HAL_UART_GET_IT_SOURCE(huart, UART_IT_RXNE) != RESET
-        && __HAL_UART_GET_FLAG(huart, UART_FLAG_RXNE) != RESET) {
-        __HAL_UART_ENABLE_IT(huart, UART_IT_PE);
-        __HAL_UART_ENABLE_IT(huart, UART_IT_ERR);
-    }
     HAL_UART_IRQHandler(huart);
-    __HAL_UART_DISABLE_IT(huart, UART_IT_PE);
-    __HAL_UART_DISABLE_IT(huart, UART_IT_ERR);
     UART_HAL_ReceiveStart(huart);
 }

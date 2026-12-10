@@ -3,6 +3,7 @@
 #include "board_hal.h"
 #include "delay.h"
 #include "imu.h"
+#include "pid.h"
 #include "switch_io.h"
 #include "timer_hal.h"
 #include "uart_hal.h"        // Device header
@@ -12,31 +13,35 @@
 #include <stdio.h>
 
 #define pi 3.1415926 / 180
+#define PID_PERIOD_MS 50U
+#define IMU_YAW_TIMEOUT_MS 250U
 
 float feedbackValue     = 0; // 这里获取到被控对象的反馈值
 float feedbackValue_pre = 0;
 float targetValue       = 0; // 这里获取到目标值
 float fAcc[3], fGyro[3], fAngle[3];
-int vx, vy, omiga, flag;
+int vx, vy, omiga;
+volatile int flag;
 uint32_t delay_time      = 0;
 uint32_t real_time       = 0;
-uint8_t motor_move_enable = 0;
+volatile uint8_t motor_move_enable = 0;
 uint8_t PID_control_flag = 0;
+volatile uint8_t pid_imu_fault = 0;
 uint8_t circle           = 0;
-float same_time = 0; // 测量PID计算中角度坐标的信息是否重复，也即PID计算的内容是否有效
+float same_time = 0; // 相邻角度相同的累计次数，仅作调试，不代表丢帧
 
-typedef struct {
-    float kp, ki, kd;            // 三个系数
-    float error, lastError;      // 误差、上次误差
-    float integral, maxIntegral; // 积分、积分限幅
-    float output, maxOutput;     // 输出、输出限幅
-} PID;
 PID mypid = {0};                 // 创建一个PID结构体变量
 
 extern TIM_HandleTypeDef htim4;
 
 void Time_Init(void);
 void Clear_Init(void);
+
+static float wrap_angle(float angle) {
+    while (angle > 180.0f) angle -= 360.0f;
+    while (angle < -180.0f) angle += 360.0f;
+    return angle;
+}
 
 void PID_Init(PID* pid, float p, float i, float d, float maxI, float maxOut) {
     pid->kp          = p;
@@ -59,15 +64,9 @@ void PID_Calc(PID* pid, float reference, float feedback) {
     // 更新数据
     pid->lastError = pid->error; // 将旧error存起来
     // 计算新误差
-    if (reference - feedback < -180) {
-        pid->error = reference - feedback + 360; // 计算新error
-    } else if (reference - feedback > 180) {
-        pid->error = reference - feedback - 360;
-    } else {
-        pid->error = reference - feedback;
-    }
+    pid->error = wrap_angle(reference - feedback);
     // 计算微分
-    float dout = (pid->error - pid->lastError) * pid->kd;
+    float dout = wrap_angle(pid->error - pid->lastError) * pid->kd;
     // 计算比例
     float pout = pid->error * pid->kp;
     // 计算积分
@@ -98,13 +97,48 @@ void PID_DIL(int v_x, int v_y, int w, uint32_t time, float target) {
     delay_time  = time;
     real_time   = 0;
     targetValue = target;
+    /* 每段重新建立控制状态，避免上一段积分和微分冲击带入下一段。 */
+    imu_scan(fAcc, fGyro, fAngle);
+    mypid.error = wrap_angle(target - fAngle[2]);
+    mypid.lastError = mypid.error;
+    mypid.integral = 0;
+    mypid.output = 0;
+}
+
+static void PID_Stop(void) {
+    car_move(0, 0, 0);
+    __HAL_TIM_DISABLE(&htim4);
+    __HAL_TIM_CLEAR_FLAG(&htim4, TIM_FLAG_UPDATE);
+    flag = 1;
+}
+
+static void PID_CheckImuFault(void) {
+    /* app_run 的位置运动不检查 PID_move 的返回值。故障后必须留在这里，
+     * 否则停车后主流程仍会下发下一段开环位置指令。 */
+    while (pid_imu_fault) {
+        LED_Toggle2();
+        delay_ms1(100);
+    }
+}
+
+static void PID_StartTimer(void) {
+    if (pid_imu_fault || !imu_yaw_is_fresh(IMU_YAW_TIMEOUT_MS)) {
+        pid_imu_fault = 1;
+        motor_move_enable = 0;
+        PID_Stop();
+        return;
+    }
+    __HAL_TIM_SET_COUNTER(&htim4, 0);
+    __HAL_TIM_CLEAR_FLAG(&htim4, TIM_FLAG_UPDATE);
+    HAL_NVIC_ClearPendingIRQ(TIM4_IRQn);
+    __HAL_TIM_ENABLE(&htim4);
 }
 
 uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_choose) {
-    __HAL_TIM_ENABLE(&htim4);                // 使能TIM4，定时器开始运行
-    __HAL_UART_ENABLE_IT(&huart2, UART_IT_RXNE);
+    __HAL_TIM_DISABLE(&htim4);               // 先写完本段参数，再启动控制中断
     flag = 0;                                // 运动标志位归零
     set_accel(230);                           // 设置PID move 的加速度为 230rpm
+    mypid.maxOutput = 230;
     if (pid_choose == 0) {
         mypid.kp = 2;
         mypid.ki = 0.00;
@@ -127,25 +161,21 @@ uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_c
         mypid.ki = 0.07;
         mypid.kd = 0.4;
     }
-    if (target > 180) {
-        target = target - 360;
-    } else if (target < -180) {
-        target = target + 360;
-    }
-    PID_DIL(v_x, v_y, w, time, target);
+    PID_DIL(v_x, v_y, w, time, wrap_angle(target));
+    PID_StartTimer();
     while (flag == 0) {};
     flag            = 0;
-    mypid.maxOutput = 230;
     __HAL_TIM_DISABLE(&htim4);
-    __HAL_UART_DISABLE_IT(&huart2, UART_IT_RXNE);
-    delay_ms1(100);                          // 等待定时器完全关闭
+    /* USART2 全程持续接收，静止和位置模式期间也保持航向更新。 */
+    PID_CheckImuFault();
+    delay_ms1(100);
     return 1;
 }
 
 void PID_move1(int v_x, int v_y, int w, uint32_t time, int target, int pid_choose) {
-    __HAL_TIM_ENABLE(&htim4);                // 使能TIM4，定时器开始运行
-    __HAL_UART_ENABLE_IT(&huart2, UART_IT_RXNE);
+    __HAL_TIM_DISABLE(&htim4);
     flag = 0;                                // 运动标志位归零
+    mypid.maxOutput = 230;
     if (pid_choose == 0) {
         mypid.kp = 1.5;
         mypid.ki = 0.1;
@@ -155,12 +185,20 @@ void PID_move1(int v_x, int v_y, int w, uint32_t time, int target, int pid_choos
         mypid.ki = 0.001;
         mypid.kd = 2.5;
     }
-    PID_DIL(v_x, v_y, w, time, target);
+    PID_DIL(v_x, v_y, w, time, wrap_angle(target));
+    PID_StartTimer();
+    PID_CheckImuFault();
 }
 
 // 定时读取陀螺仪角度数据进行PID计算
 void PID_PeriodElapsed(void) {
-    if (real_time <= delay_time && motor_move_enable) {
+    if (real_time < delay_time && motor_move_enable) {
+        if (!imu_yaw_is_fresh(IMU_YAW_TIMEOUT_MS)) {
+            pid_imu_fault = 1;
+            motor_move_enable = 0;
+            PID_Stop();
+            return;
+        }
         imu_scan(fAcc, fGyro, fAngle);
         feedbackValue = fAngle[2];
         PID_Calc(&mypid, targetValue, feedbackValue);
@@ -168,15 +206,15 @@ void PID_PeriodElapsed(void) {
             same_time++;
         }
         feedbackValue_pre = fAngle[2];
-        car_move(vx, vy, mypid.output);
+        car_move(vx, vy, omiga + (int)mypid.output);
         flag = 0;
-    } else if (PID_control_flag == 0) {
-        car_move(0, 0, 0);
-        flag = 1;
+    } else {
+        PID_Stop();
+        return;
     }
-    real_time += 50;
+    real_time += PID_PERIOD_MS;
     circle++;
-    /* IRQ owner clears UIF here, after business work, matching the original. */
+    /* HAL_TIM_IRQHandler 已在进入回调前清除 UIF。 */
 }
 
 /*
@@ -198,6 +236,9 @@ void car_move_distance(float x, float y, int a_in, int speed_in) {
 
 // 单位是mm
 void PID_car_move_distance(float x, float y, float angel, float speed) {
+    if (x == 0.0f && y == 0.0f) {
+        return;
+    }
     double fenliang = speed / pow((x * x + y * y), 0.5);
     double time     = 0;
     time            = pow((x * x + y * y), 0.5) * 4;
