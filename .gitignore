@@ -1,12 +1,31 @@
 build/
 mx.scratch
 
+# 编译产物
 *.o
 *.d
+*.su
 *.elf
 *.bin
 *.hex
 *.map
+
+# Windows / macOS 自带垃圾
+Thumbs.db
+desktop.ini
+.DS_Store
+*.bak
+*.orig
+*.rej
+
+# 编辑器本地缓存
+.vscode/ipch/
+.vscode/.browse.c_cpp.db*
+.vscode/*.log
+.cache/
+
+# CMake Tools 生成的个人预设
+CMakeUserPresets.json
 
 # 官方赛题文件
 *.docx
