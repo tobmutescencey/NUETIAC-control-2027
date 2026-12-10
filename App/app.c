@@ -67,7 +67,6 @@ static uint8_t query_block_seen(uint8_t color) {
     Serial_GetRxFlag();                     // 丢掉上一帧残留，否则会把旧帧当成这次的回帧
     Serial_SendByte((uint8_t)(0x40 + color));
     while (Serial_GetRxFlag() == 0) {
-        disp_step((uint8_t)(0x40 + color)); // 等应答时刷屏，内容不变不推 I2C
     }
     return (uint8_t)(Serial_RxPacket[8] != 0x30);
 }
@@ -318,7 +317,7 @@ char message[] = "Hello, BT - 04 from STM32F407!\r\n";
 void app_run(void) {
     /*
             所有的中断：
-                    1.OLED每隔500ms更新角度数据（最好不启用，里面耗时很长）（会影响delay函数的调用正确与否）
+                    1.TIM5每隔500ms更新IMU角度数据
                     2.delayms1函数在启用时最好关闭所有中断
                     3.PID每间隔50ms进行一次PID计算，花25ms给所有电机发送指令（耗时中等）
                     4.IMU每次接受信息触发一次中断
@@ -329,8 +328,8 @@ void app_run(void) {
     delay_init(168);
     board_init();          // 配置can总线协议
     LED_Init();            // 配置LED指示灯
-    disp_init();           // OLED: 任务码/链路/角度
-    Timer5_Init();         // TIM5 500ms: imu_scan 刷角度(原来在 OLED_Init 里调)
+    disp_init();           // USART6 串口屏：探测波特率，画两行七段数码管占位符
+    Timer5_Init();         // TIM5 500ms: imu_scan 刷角度
     Timer6_Init();         // delayms1的时钟
     PWM_Init();            // 使用定时器二，开启中断，实时控制舵机角度
     Serial_Init();         // 通讯串口1初始化，用UART1
@@ -375,8 +374,6 @@ void app_run(void) {
     task[4] = Serial_RxPacket[5] - 0x30;
     task[5] = Serial_RxPacket[6] - 0x30;
 
-    disp_task(Serial_RxPacket);
-
     /* 2027 规则：一局 4 组数——组1 抓取(颜色) / 组2 放置(环号) / 组3 抓取(颜色) / 组4 放置(环号)。
        组3、组4 用 '0' 再要一帧。 */
     wait_vision_reply(0x30, 10000);
@@ -386,6 +383,8 @@ void app_run(void) {
     task[9]  = Serial_RxPacket[4] - 0x30;
     task[10] = Serial_RxPacket[5] - 0x30;
     task[11] = Serial_RxPacket[6] - 0x30;
+
+    disp_task(task);
 
     block_platform_set_slot(0x01);
     //****************************调整(亮度等参数)****************************//
@@ -1065,7 +1064,6 @@ void wait_vision_reply(uint8_t message, uint16_t time) {
     Serial_GetRxFlag();     // 清空标志位
     Serial_SendByte(message);
     while (1) {
-        disp_step(message); // 等应答的空档刷屏，内容不变不推 I2C
         if (Serial_GetRxFlag() == 1) {
             break;
         }

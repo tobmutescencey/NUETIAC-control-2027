@@ -3,8 +3,9 @@
     "tasks": [
         {
             "label": "build",
-            "type": "shell",
-            "command": "env -u LD_LIBRARY_PATH cmake --preset Debug && env -u LD_LIBRARY_PATH cmake --build build/Debug -j8",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/stm32.ps1", "-Action", "Build"],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -12,8 +13,10 @@
         },
         {
             "label": "flash",
-            "type": "shell",
-            "command": "env -u LD_LIBRARY_PATH openocd -f interface/cmsis-dap.cfg -f target/stm32f4x.cfg -c \"program build/Debug/nailong_stm32_hal.elf verify reset exit\"",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/stm32.ps1", "-Action", "Flash"],
+            "dependsOn": "build",
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -22,7 +25,6 @@
         {
             "label": "build + flash",
             "dependsOn": [
-                "build",
                 "flash"
             ],
             "dependsOrder": "sequence",

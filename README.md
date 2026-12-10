@@ -8,15 +8,30 @@
 
 ## 编译 / 烧录
 
+Windows + DAPLink：用 VS Code 打开项目，接好 DAPLink 和开发板并供电，按 **Ctrl+Shift+B**。
+默认任务 `build + flash` 会先编译，再通过 SWD 烧录、校验并复位运行；编译失败时不会烧录。
+终端出现 `Verified OK` 和任务正常退出表示成功。
+脚本自动查找本机 STM32Cube bundles 中的 CMake、Ninja、GCC 和 OpenOCD，无需手动加入 PATH。
+只编译可在“终端 → 运行任务”中选择 `build`。F5 是调试入口，一键烧录使用 Ctrl+Shift+B。
+
+Windows PowerShell 也可依次执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stm32.ps1 -Action Build
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stm32.ps1 -Action Flash
+```
+
+工具已加入 PATH 的环境可执行：
+
 ```bash
 cmake --preset Debug
 cmake --build build/Debug                    # build/Debug/nailong_stm32_hal.{elf,hex,bin}
-cmake --build build/Debug --target flash     # 接 ST-Link 时直接烧
+cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校验并复位
 ```
 
 - CubeMX 生成的 `Core/Src/main.c` 只在 `USER CODE BEGIN 2` 里有一行 `app_run();`
 - F407ZG，HSE 8 MHz → 168 MHz；Debug `-O0`、Release `-Os`
-- 当前 Debug 镜像 FLASH 59424 B ≈ 58.0 KB / RAM 4656 B ≈ 4.5 KB；Release 43232 B ≈ 42.2 KB
+- 当前 Debug 镜像体积见编译末尾的 FLASH/RAM 使用量。
 
 ## 目录
 
@@ -24,7 +39,7 @@ cmake --build build/Debug --target flash     # 接 ST-Link 时直接烧
 |---|---|---|
 | `nailong_stm32_hal.ioc` | 手写/CubeMX | 引脚、时钟、外设参数（唯一配置源） |
 | `Core/`、`Drivers/`、`cmake/` | CubeMX | 生成代码 + HAL 1.7.13 + 工具链 |
-| `App/` | 我们 | `app.c`（比赛流程 `app_run()`）、`app_irq.c`（HAL 回调里挂业务）、`Serial.c`（USART1 帧收发）、`can_ZDT/`（Emm_V5 步进电机）、`Hardware/`（PID/舵机/开关）、`imu/`（USART2 陀螺仪）、`disp/`（OLED）、`board_hal.h`（`u8/u16` 别名） |
+| `App/` | 我们 | `app.c`（比赛流程 `app_run()`）、`app_irq.c`（HAL 回调里挂业务）、`Serial.c`（USART1 帧收发）、`can_ZDT/`（Emm_V5 步进电机）、`Hardware/`（PID/舵机/开关）、`imu/`（USART2 陀螺仪）、`disp/`（USART6 串口屏）、`board_hal.h`（`u8/u16` 别名） |
 
 ## 执行器分配
 
@@ -193,7 +208,7 @@ payload[7..8]  填充，不看
 ### 收发实现
 
 `App/Serial.c`：接收用状态机（等 0xFF → 收 9 字节 → 等 0xFE），收满置 `Serial_RxFlag`，
-同时记 `Serial_RxTick` 给 OLED 算链路时延。发送只有 `Serial_SendByte()` 一个字节一个字节发。
+同时记 `Serial_RxTick`，保留作接收时间记录。发送只有 `Serial_SendByte()` 一个字节一个字节发。
 
 `Serial_SendPacket()` 是 7 字节旧格式（`FF + 7 + FE`），**全工程没有调用点**，留着不影响。
 
@@ -226,12 +241,35 @@ cmake -S . -B build && cmake --build build
 
 ## 显示
 
-OLED 接 **PF0/PF1**（H7 指示面板），软 I2C SSD1306，`disp/` 一套：
-顶部大字任务码、`CMD x`、`LINK xxms`/`NO VISION`、`ANG x.x`，内容不变不推 I2C。
-面板初始化在 `app_run()` 里调 `disp_init()`。
+使用之前独立 `F407_TJC_Screen_Debug` 工程的 **TJC 480×272 串口屏七段数码管绘图方式**：
+通过 `cls`、`fill` 直接画图，**不依赖屏内 `t0` 控件或字库，无需另烧屏幕界面**。
+USART6，8N1；**PC6（TX）接屏幕 RX，PC7（RX）接屏幕 TX，共地**，不启用USART6中断。
+
+`MX_USART6_UART_Init()` 在 `main()` 中初始化串口。
+`disp_init()` 等屏幕启动2秒，轮询 `connect` 回传探测当前波特率，兼容旧视频程序留下的115200/921600等临时速率。
+无回传时按原来的9600发送；这时主控和屏幕一起断电重启，可恢复屏幕掉电保存的速率。
+探测最多约7秒，之后尝试唤醒屏幕、恢复亮度并画出两行 `---+---` 占位符。
+
+扫码后先后收齐 `'1'`、`'0'` 返回的两帧，将四组任务码按原顺序同屏显示，例如：
+
+```text
+123+312
+456+123
+```
+
+上行为组1+组2，下行为组3+组4；白色数字、青色加号、黑色背景。
+每条绘图命令以三个二进制 `0xFF` 结束，不发送字符串结尾的 `NUL`。
+组1/3为抓取颜色1~6，组2/4为放置环号1~3；显示函数拒绝越界数字。
+只在初始化和收齐任务码时绘图，不在等待视觉回帧或中断中刷新；9600下任务画面发送约需2秒。
+OLED 的初始化、刷新和 PF0/PF1 配置已停用；旧 SSD1306/绘图源码保留，但不参与编译。
+
+排查空屏时先看上电占位符：有占位符而没有任务数字时，检查两帧任务码是否收齐且在合法范围。
+调试器可观察 `g_disp.baud`、`connection_confirmed`、`task_valid`、`task_drawn`、`tx_failures`。
+`connection_confirmed=1` 表示收到过屏幕握手；`task_drawn=1` 只表示主控发送完成，不证明屏幕已执行绘图。
+若原屏演示脚本主动重绘，可能覆盖临时画面；`ref_stop` 不能保证停止所有未知屏内脚本。
 
 ## 已知的坑
 - **`move_all` 会覆盖你传进去的第 3、5、6 参**（230 / 2000 / 240），第 8 参完全没用。想改平推加速度只能改 `push_control` 的调用点或者函数体。
-- **平推 `-122~65`、升降 `0~135` 越界直接进 `while(1)`**，现象是臂不动、OLED 冻住、串口不再响应，不报错。调臂姿参数前需要先把所有 `move_all` 的第 1、4 参扫一遍。（2026.11.30发现）
+- **平推 `-122~65`、升降 `0~135` 越界直接进 `while(1)`**，现象是臂不动、串口不再响应，不报错。调臂姿参数前需要先把所有 `move_all` 的第 1、4 参扫一遍。（2026.11.30发现）
 - **中断归 Cube**：`Core/Src/stm32f4xx_it.c` 是 Cube 生成的（`USART1_IRQHandler` → `HAL_UART_IRQHandler` 等），业务挂在 `App/app_irq.c` 的 `HAL_TIM_PeriodElapsedCallback` / `HAL_GPIO_EXTI_Callback`，UART 靠在 `HAL_UART_RxCpltCallback` 里重开接收（**不重开就只收一个字节**），`HAL_UART_ErrorCallback` 里清 ORE 再重开。
 - **不要在 CubeMX 里 GENERATE 到别的目录**：`App/` 不会被覆盖，但 `Core/Src/main.c` 的 `app_run()` 调用写在 USER CODE 段里，重新生成会保留；如果哪天那行丢了，固件会跑到 `MX_*_Init` 之后空转。

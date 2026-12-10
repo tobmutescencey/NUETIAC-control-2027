@@ -2,7 +2,28 @@
     "configurations": [
         {
             "name": "STM32",
-            "compileCommands": "${workspaceFolder}/build/Debug/compile_commands.json"
+            "compileCommands": [
+                "${workspaceFolder}/build/Debug/compile_commands.json"
+            ],
+            "configurationProvider": "ms-vscode.cmake-tools",
+            "includePath": [
+                "${workspaceFolder}/Core/Inc",
+                "${workspaceFolder}/Drivers/STM32F4xx_HAL_Driver/Inc",
+                "${workspaceFolder}/Drivers/STM32F4xx_HAL_Driver/Inc/Legacy",
+                "${workspaceFolder}/Drivers/CMSIS/Device/ST/STM32F4xx/Include",
+                "${workspaceFolder}/Drivers/CMSIS/Include",
+                "${workspaceFolder}/App",
+                "${workspaceFolder}/App/delay",
+                "${workspaceFolder}/App/sys",
+                "${workspaceFolder}/App/Hardware",
+                "${workspaceFolder}/App/can_ZDT",
+                "${workspaceFolder}/App/imu",
+                "${workspaceFolder}/App/disp"
+            ],
+            "defines": ["USE_HAL_DRIVER", "STM32F407xx"],
+            "cStandard": "gnu11",
+            "cppStandard": "gnu++20"
         }
-    ]
+    ],
+    "version": 4
 }

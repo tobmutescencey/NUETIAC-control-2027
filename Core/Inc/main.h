@@ -57,10 +57,6 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define OLED_SCL_Pin GPIO_PIN_0
-#define OLED_SCL_GPIO_Port GPIOF
-#define OLED_SDA_Pin GPIO_PIN_1
-#define OLED_SDA_GPIO_Port GPIOF
 #define LED1_Pin GPIO_PIN_9
 #define LED1_GPIO_Port GPIOF
 #define LED2_Pin GPIO_PIN_10

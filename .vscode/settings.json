@@ -4,7 +4,13 @@
         "Ninja"
     ],
     "cmake.useCMakePresets": "always",
+    "cmake.configureOnOpen": true,
     "cmake.configureArgs": [
         "-DCMAKE_COMMAND=cube-cmake"
+    ],
+    "stm32cube-ide-clangd.path": "cube",
+    "stm32cube-ide-clangd.arguments": [
+        "starm-clangd",
+        "--query-driver=**/arm-none-eabi-gcc*,**/arm-none-eabi-g++*"
     ]
 }
