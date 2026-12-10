@@ -8,20 +8,6 @@
 
 ## 编译 / 烧录
 
-Windows + DAPLink：用 VS Code 打开项目，接好 DAPLink 和开发板并供电，按 **Ctrl+Shift+B**。
-默认任务 `build + flash` 会先编译，再通过 SWD 烧录、校验并复位运行；编译失败时不会烧录。
-终端出现 `Verified OK` 和任务正常退出表示成功。
-脚本自动查找本机 STM32Cube bundles 中的 CMake、Ninja、GCC 和 OpenOCD，无需手动加入 PATH。
-只编译可在“终端 → 运行任务”中选择 `build`。F5 是调试入口，一键烧录使用 Ctrl+Shift+B。
-
-Windows PowerShell 也可依次执行：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stm32.ps1 -Action Build
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stm32.ps1 -Action Flash
-```
-
-工具已加入 PATH 的环境可执行：
 
 ```bash
 cmake --preset Debug
