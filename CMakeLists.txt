@@ -127,3 +127,13 @@ if(OPENOCD_EXE)
         VERBATIM
         USES_TERMINAL)
 endif()
+
+# ---------------------------------------------------------------------------
+# 独立的车移动测试固件（Test/，入口 Test/test_move.c，不编 App/app.c）。
+# 默认不生成，不影响现有 Debug/Release 构建。
+#   cmake --preset Test && cmake --build build/Test --target nailong_move_test
+# ---------------------------------------------------------------------------
+option(NAILONG_BUILD_MOVE_TEST "构建独立的车移动测试固件" OFF)
+if(NAILONG_BUILD_MOVE_TEST)
+    add_subdirectory(Test)
+endif()
