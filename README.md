@@ -8,20 +8,6 @@
 
 ## 编译 / 烧录
 
-Windows + DAPLink：用 VS Code 打开项目，接好 DAPLink 和开发板并供电，按 **Ctrl+Shift+B**。
-默认任务 `build + flash` 会先编译，再通过 SWD 烧录、校验并复位运行；编译失败时不会烧录。
-终端出现 `Verified OK` 和任务正常退出表示成功。
-脚本自动查找本机 STM32Cube bundles 中的 CMake、Ninja、GCC 和 OpenOCD，无需手动加入 PATH。
-只编译可在“终端 → 运行任务”中选择 `build`。F5 是调试入口，一键烧录使用 Ctrl+Shift+B。
-
-Windows PowerShell 也可依次执行：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stm32.ps1 -Action Build
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stm32.ps1 -Action Flash
-```
-
-工具已加入 PATH 的环境可执行：
 
 ```bash
 cmake --preset Debug
@@ -103,16 +89,6 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 实车先在静止时手动转动车身，确认原始 Yaw 连续变化；再低速验证正的旋转指令
 使 Yaw 增大、目标误差减小。旋转方向与 IMU 安装方向必须实测确认，当前修复没有更改方向约定。
 若航向帧正常而负载下仍偏转，再对照四轮方向、轮子安装和电机堵转状态排查。
-
-主机回归测试（需要 Python 3 和本机 GCC，不访问硬件）：
-
-```powershell
-python tests/control_regression.py
-```
-
-测试使用真实 UART、IMU SDK、PID 和运动源码，模拟 HAL，覆盖逐字节连续接收、坏帧、
-ORE 后恢复、航向新鲜度、时间回绕、PID 连续分段、缺帧/超时停车锁定和零距离运动。
-测试不代替实车负载、反馈方向和控制参数验证。
 
 ## 臂（平推 + 升降 + 圆台）
 
