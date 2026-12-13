@@ -90,16 +90,6 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 使 Yaw 增大、目标误差减小。旋转方向与 IMU 安装方向必须实测确认，当前修复没有更改方向约定。
 若航向帧正常而负载下仍偏转，再对照四轮方向、轮子安装和电机堵转状态排查。
 
-主机回归测试（需要 Python 3 和本机 GCC，不访问硬件）：
-
-```powershell
-python tests/control_regression.py
-```
-
-测试使用真实 UART、IMU SDK、PID 和运动源码，模拟 HAL，覆盖逐字节连续接收、坏帧、
-ORE 后恢复、航向新鲜度、时间回绕、PID 连续分段、缺帧/超时停车锁定和零距离运动。
-测试不代替实车负载、反馈方向和控制参数验证。
-
 ## 臂（平推 + 升降 + 圆台）
 
 `move_all` / `move_all1` 在 `App/Hardware/PWM.c`，`push_control` / `lift_control` 在 `nailong_move.c`。
