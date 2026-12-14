@@ -1,13 +1,16 @@
-# 独立车移动测试固件。。。
+# 独立测试固件（不编 App/app.c 的主流程 app_run）：
+#   nailong_move_test       车移动/路线测试，入口 test_move.c
+#   nailong_pick_place_test 夹取动作测试，入口 pick_place_test.c
 # cmake --preset Test
 # cmake --build build/Test --target nailong_move_test
+# cmake --build build/Test --target nailong_pick_place_test
 # cmake --build build/Test --target flash_test
+# cmake --build build/Test --target flash_pick_place_test
 
 set(TEST_ROOT ${CMAKE_SOURCE_DIR})
 set(TEST_APP ${TEST_ROOT}/App)
 
-add_executable(nailong_move_test
-    test_move.c
+set(TEST_COMMON_SOURCES
     ${TEST_ROOT}/startup_stm32f407xx.s
     ${TEST_ROOT}/Core/Src/gpio.c
     ${TEST_ROOT}/Core/Src/tim.c
@@ -35,7 +38,7 @@ add_executable(nailong_move_test
     ${TEST_APP}/imu/wit_c_sdk.c
 )
 
-target_include_directories(nailong_move_test PRIVATE
+set(TEST_INCLUDE_DIRS
     ${TEST_APP}
     ${TEST_APP}/delay
     ${TEST_APP}/sys
@@ -44,15 +47,33 @@ target_include_directories(nailong_move_test PRIVATE
     ${TEST_APP}/imu
 )
 
+# --- 车移动/路线测试 ---
+add_executable(nailong_move_test test_move.c ${TEST_COMMON_SOURCES})
+target_include_directories(nailong_move_test PRIVATE ${TEST_INCLUDE_DIRS})
 target_link_libraries(nailong_move_test PRIVATE stm32cubemx STM32_Drivers m)
 
-add_custom_command(TARGET nailong_move_test POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:nailong_move_test>
-            ${CMAKE_BINARY_DIR}/nailong_move_test.hex
-    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:nailong_move_test>
-            ${CMAKE_BINARY_DIR}/nailong_move_test.bin
-    COMMENT "objcopy -> nailong_move_test.hex/.bin"
+# --- 夹取动作测试（链接 app.c 里的 place_ring/pick_ring/turntable_grab/stack_block）---
+add_executable(nailong_pick_place_test
+    pick_place_test.c
+    ${TEST_COMMON_SOURCES}
+    ${TEST_APP}/app.c
+    ${TEST_APP}/route.c
+    ${TEST_APP}/disp/disp.c
+    ${TEST_APP}/time_OLED.c
+    ${TEST_APP}/exti.c
 )
+target_include_directories(nailong_pick_place_test PRIVATE ${TEST_INCLUDE_DIRS} ${TEST_APP}/disp)
+target_link_libraries(nailong_pick_place_test PRIVATE stm32cubemx STM32_Drivers m)
+
+foreach(target nailong_move_test nailong_pick_place_test)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:${target}>
+                ${CMAKE_BINARY_DIR}/${target}.hex
+        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${target}>
+                ${CMAKE_BINARY_DIR}/${target}.bin
+        COMMENT "objcopy -> ${target}.hex/.bin"
+    )
+endforeach()
 
 if(OPENOCD_EXE)
     add_custom_target(flash_test
@@ -61,6 +82,15 @@ if(OPENOCD_EXE)
                 -c "adapter speed 1000"
                 -c "program {$<TARGET_FILE:nailong_move_test>} verify reset exit"
         DEPENDS nailong_move_test
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        VERBATIM
+        USES_TERMINAL)
+    add_custom_target(flash_pick_place_test
+        COMMAND "${OPENOCD_EXE}" ${OPENOCD_SCRIPT_ARGS} -f "${OPENOCD_INTERFACE}"
+                -c "transport select swd" -f target/stm32f4x.cfg
+                -c "adapter speed 1000"
+                -c "program {$<TARGET_FILE:nailong_pick_place_test>} verify reset exit"
+        DEPENDS nailong_pick_place_test
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         VERBATIM
         USES_TERMINAL)

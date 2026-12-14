@@ -1,6 +1,6 @@
 /*测试。
  * cmake --preset Test
- *       cmake --build build/Test --target nailong_move_test
+ * cmake --build build/Test --target nailong_move_test
  * cmake --build build/Test --target flash_test
  */
 #include "LED.h"
