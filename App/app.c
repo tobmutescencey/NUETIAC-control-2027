@@ -64,10 +64,9 @@ static const int GRAB_POS_Y[3] = {60, 400, 325};
  * @retval   1 = 看到且已停稳；0 = 没看到 / 还没停稳
  */
 static uint8_t query_block_seen(uint8_t color) {
-    Serial_GetRxFlag();                     // 丢掉上一帧残留，否则会把旧帧当成这次的回帧
+    Serial_GetRxFlag(); // 丢掉上一帧残留，否则会把旧帧当成这次的回帧
     Serial_SendByte((uint8_t)(0x40 + color));
-    while (Serial_GetRxFlag() == 0) {
-    }
+    while (Serial_GetRxFlag() == 0) {}
     return (uint8_t)(Serial_RxPacket[8] != 0x30);
 }
 
@@ -1061,7 +1060,7 @@ void arm_reset(void) {
  * @retval   无（回帧在 Serial_RxPacket 里）
  */
 void wait_vision_reply(uint8_t message, uint16_t time) {
-    Serial_GetRxFlag();     // 清空标志位
+    Serial_GetRxFlag(); // 清空标志位
     Serial_SendByte(message);
     while (1) {
         if (Serial_GetRxFlag() == 1) {
