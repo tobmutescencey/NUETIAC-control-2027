@@ -130,36 +130,6 @@ void car_move_distance_y(float y) {
     Emm_V5_Synchronous_motion(0x00);
 }
 
-// 当y>0时左移
-void car_move1(float x, float y, int a_in, int car_speed) {
-    delay_ms1(10);
-    set_speed_accel(a_in, car_speed);
-    car_move_distance_y(-y);
-    car_move_delay(y, a_in, car_speed, 1);
-}
-
-// 当x>0时左移
-void car_move2(float x, float y, int a_in, int car_speed) {
-    delay_ms1(10);
-    set_speed_accel(a_in, car_speed);
-    car_move_distance_x(-x);
-    car_move_delay(x, a_in, car_speed, 0);
-}
-
-// 当y>0时左移//仅执行任务，不计时
-void car_move3(float x, float y, int a_in, int car_speed) {
-    delay_ms1(10);
-    set_speed_accel(a_in, car_speed);
-    car_move_distance_y(-y);
-}
-
-// 当x>0时左移//仅执行任务，不计时
-void car_move4(float x, float y, int a_in, int car_speed) {
-    delay_ms1(10);
-    set_speed_accel(a_in, car_speed);
-    car_move_distance_x(-x);
-}
-
 double lift_control(int target_pos, uint16_t speed, uint8_t accel) {
     if (target_pos >= 135.0f) {
         target_pos = 135.0f;

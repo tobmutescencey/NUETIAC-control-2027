@@ -2,7 +2,7 @@
 
 正点原子 F407ZGT6。**工程结构由 STM32CubeMX 拥有**：外设配置在 `nailong_stm32_hal.ioc`，
 `Core/`、`Drivers/`、`cmake/`、启动文件、链接脚本、`CMakeLists.txt`、`CMakePresets.json`
-全部由 CubeMX 生成，构建用 CMake + arm-none-eabi-gcc + Ninja（无 Keil）。
+全部由 CubeMX 生成，构建用 CMake + arm-none-eabi-gcc + Ninja。
 
 业务代码在 `App/`
 
@@ -46,7 +46,7 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 
 ## 车运动
 
-全部在 `App/can_ZDT/nailong_move.c`，四轮麦克纳姆解算：
+底层速度/位置指令在 `App/can_ZDT/nailong_move.c`，路线用的高层封装在 `App/route.c`，四轮麦克纳姆解算：
 `M2=+vx+vy-w`、`M1=-vx+vy+w`、`M3=-vx+vy-w`、`M4=+vx+vy+w`。
 
 | 函数 | 参数 | 行为 |
@@ -54,11 +54,11 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 | `car_move(int v_x, int v_y, int w)` | vx 横移、vy 前后、w 自转（都是速度，不是距离） | 速度模式，发完即返回，不等走完。加速度用全局 `a`（默认 230，`set_accel()` 改） |
 | `car_move_distance_x(float x)` | x：要走的距离(mm)，正负定方向 | 位置模式，脉冲数 `|x|×10.5`，速度 `car_move_speed`(默认 50)、加速度 `a1`(默认 70)。四条位置指令发完发同步启动，**不等走完** |
 | `car_move_distance_y(float y)` | y：距离(mm) | 同上，脉冲数 `|y|×10.3` |
-| `car_move1(float x, float y, int a_in, int car_speed)` | 只用到 y | 走 y 方向并补等待时间。**y>0 = 左移**（内部先取 -y） |
-| `car_move2(float x, float y, int a_in, int car_speed)` | 只用到 x | 走 x 方向并补等待时间。**x>0 = 左移** |
-| `car_move3(float x, float y, int a_in, int car_speed)` | y | 同 car_move1，**不补等待** |
-| `car_move4(float x, float y, int a_in, int car_speed)` | x | 同 car_move2，**不补等待** |
 | `car_move_delay(float distance, uint16_t a, uint16_t speed, uint8_t direct)` | direct 0=x 轴(10.5)、1=y 轴(10.3) | 只估算时间并 delay，返回 ms。加速度传 0 会按 256 处理 |
+| `car_move_xy(float dx_mm, float dy_mm)` | 横向 / 前后位移(mm) | `route.c`。`PID_move` 速度模式，IMU 保航向，距离按 `MM_PER_RPM_S` 估时间（开环） |
+| `car_spin(float angle_deg)` | 相对转角(°，正 = w>0) | `route.c`。位置模式脉冲 + 读 IMU 补最多 3 轮，`pulses_per_deg` 自适应 |
+| `route_step(const RouteStep* s)` | 一步：dx / dy / turn | 先平移停 300ms，再转向 |
+| `route_run(const RouteSegment* seg)` | 一段路线 | 依次 `route_step`，步间停 200ms |
 | `set_accel(int a_in)` | — | 改 `car_move()` 用的加速度 |
 | `set_speed_accel(int a, int speed)` | — | 改 `car_move_distance_*` 用的加速度 `a1` 和速度 `car_move_speed` |
 
@@ -67,9 +67,10 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 
 ## 航向闭环排查
 
-扫码、第一轮圆盘抓取前主要走电机位置模式；抓完离开圆盘的第一条
-`PID_move(-30, 0, 0, 400, 0, 1)` 才进入航向闭环，随后转到 90°、-180°。
-因此，架空时轮子顺序看起来正常，不能证明落地后的航向闭环正常。
+主流程（`app_run`）的路线段走 `route.c` 的 `car_spin` / `car_move_xy`：
+平移是 PID 速度模式 + IMU 保航向，转向是位置脉冲 + IMU 补 3 轮。
+视觉对位（`car_move_distance`）仍是电机位置模式、不进航向闭环；
+`PID_move(0, 0, 0, 1000, <绝对角度>, 4)` 才是速度环绝对转向。
 
 2026-12-10 修复了 USART2 单字节接收回调没有重新挂接下一字节的问题，
 并取消 PID 段间关闭 IMU 接收的做法。现在 USART2 全程接收，PID 在参数和状态

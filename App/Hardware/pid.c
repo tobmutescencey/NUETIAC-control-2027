@@ -234,18 +234,6 @@ void car_move_distance(float x, float y, int a_in, int speed_in) {
     car_move_delay(y, a_in, speed_in, 0);
 }
 
-// 单位是mm
-void PID_car_move_distance(float x, float y, float angel, float speed) {
-    if (x == 0.0f && y == 0.0f) {
-        return;
-    }
-    double fenliang = speed / pow((x * x + y * y), 0.5);
-    double time     = 0;
-    time            = pow((x * x + y * y), 0.5) * 4;
-    set_accel(0);
-    PID_move(y * fenliang, x * fenliang, 0, time, angel, 1);
-}
-
 void Time_Init(void) {
     __HAL_RCC_TIM4_CLK_ENABLE();
     htim4.Instance               = TIM4;

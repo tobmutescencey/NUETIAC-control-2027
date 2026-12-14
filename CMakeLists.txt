@@ -65,6 +65,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     App/exti.c
     App/app.c
     App/app_irq.c
+    App/route.c
 )
 
 # Add include paths

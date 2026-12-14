@@ -28,6 +28,5 @@ void PID_Calc(PID* pid, float reference, float feedback);
 uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_choose);
 // 单位是mm
 void car_move_distance(float x, float y, int a_in, int speed_in);
-void PID_car_move_distance(float x, float y, float angel, float speed);
 
 #endif

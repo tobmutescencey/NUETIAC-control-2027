@@ -10,6 +10,7 @@
 #include "imu.h"
 #include "nailong_move.h"
 #include "pid.h"
+#include "route.h"
 #include "switch_io.h"
 #include "time_OLED.h"
 #include "timer_hal.h"
@@ -354,12 +355,29 @@ void app_run(void) {
     } // 树莓派已经准备好，按下开关即可启动
     mypid.integral = 0;
     WHT101_ANGLEZCali(); // 101z轴置零
+
+    /* 0x37 向 ecbridge 要路线号（1~6）；没回或回的越界都按路线 1 跑 */
+    Serial_GetRxFlag(); // 清旧帧
+    Serial_SendByte(0x37);
+    uint8_t route_id = 0;
+    {
+        const uint32_t t0 = HAL_GetTick();
+        while (HAL_GetTick() - t0 < 2000u) {
+            if (Serial_GetRxFlag() == 1) {
+                if (Serial_RxPacket[0] >= 0x31 && Serial_RxPacket[0] <= 0x36) {
+                    route_id = (uint8_t)(Serial_RxPacket[0] - 0x30);
+                }
+                break;
+            }
+        }
+    }
+    const MissionRoute* rt = route_select(route_id);
+
     Serial_GetRxFlag();
     Serial_SendByte(0x31);
     //***************************第一部分，识别二维码并显示，大致移动到原料区*********************//
     // 扫二维码
-    car_move2(150, 0, 150, 150);
-    car_move1(0, -530, 150, 200);
+    route_run(&rt->to_qr);
     // 读取树莓派信息
     while (1) {
         if (Serial_GetRxFlag() == 1) { // 收到数据包
@@ -393,12 +411,11 @@ void app_run(void) {
     move_all1(-120.0f, 1000, 200, 0, 2000, 200, 200, 13);
     gripper_open();
 
-    car_move1(0, -1000 + 90, 150, 200);
+    route_run(&rt->to_raw_1);
     move_all1(40.0f, 1000, 200, 0, 2000, 200, 200, 13);
     // 先问"要抓的第一个颜色在哪"：opcode = 0x40 + 颜色号
     Serial_GetRxFlag();
     Serial_SendByte((uint8_t)(0x40 + task[0]));
-    car_move2(-30, 0, 100, 100);
 
     // 抓取顺序直接取任务码组1（组3 是第二批）
     slot_order[0] = task[0];
@@ -427,19 +444,8 @@ void app_run(void) {
     gripper_open();
     //***************************到下一个区域**************************//
     // 到粗加工区
-    PID_move(-30, 0, 0, 400, 0, 1);   // 回倒车
-    delay_ms1(200);
-    car_move1(0, 400, 150, 200);
-
     mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, 90, 0);   // 在原地旋转
-    PID_move(0, 0, 0, 1000, 90, 3);
-
-    car_move1(0, -1700, 150, 250);    // 快速通过
-
-    mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, -180, 0); // 在粗加工区原地旋转
-    PID_move(0, 0, 0, 1000, -180, 3);
+    route_run(&rt->to_process_1);
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //*************************第三部分，色环位置拿并放置**********************//
@@ -501,16 +507,8 @@ void app_run(void) {
     move_all1(-120.0f, 1000, 200, 0, 1000, 200, 200, 13);
     gripper_open();
     //*************************到下一个区域***************************//
-    PID_move(-30, 0, 0, 300, -180, 1);   // 在粗加工区回退
-    PID_move(0, 0, 0, 500, -180, 3);
-    car_move1(140, 140 + 680, 180, 180); // 从绿色出发
-    delay_ms1(100);
-
     mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, 90, 0);
-    PID_move(0, 0, 0, 1000, 90, 3);
-
-    car_move1(140, 140 + 620, 180, 150);
+    route_run(&rt->to_storage_1);
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //*************************第四部分，色环位置放置**********************//
@@ -564,16 +562,9 @@ void app_run(void) {
     move_all1(-120.0f, 1000, 200, 0, 1000, 200, 200, 13);
     gripper_open();
     //*************************第五部分，回到圆盘**********************//
-    PID_move(-30, 0, 0, 300, 90, 1); // 回退
-    delay_ms1(100);
     // 回到原料
-    car_move1(140, 220 + 650, 180, 180); // 从绿色出发
-
     mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, 0, 0);
-    PID_move(0, 0, 0, 1000, 0, 3);
-
-    car_move1(140, 370 + 20, 180, 180);
+    route_run(&rt->to_raw_2);
     //*****************************第二轮**************************//
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
@@ -612,19 +603,8 @@ void app_run(void) {
     gripper_open();
     //***************************到下一个区域**************************//
     // 到粗加工区
-    PID_move(-30, 0, 0, 400, 0, 1);   // 回倒车
-    delay_ms1(200);
-    car_move1(0, 400, 150, 200);
-
     mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, 90, 0);   // 在原地旋转
-    PID_move(0, 0, 0, 1000, 90, 3);
-
-    car_move1(0, -1700, 150, 250);    // 快速通过
-
-    mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, -180, 0); // 在粗加工区原地旋转
-    PID_move(0, 0, 0, 1000, -180, 3);
+    route_run(&rt->to_process_2);
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //*************************第三部分，色环位置拿并放置**********************//
@@ -683,16 +663,8 @@ void app_run(void) {
     move_all1(-120.0f, 1000, 200, 0, 1000, 200, 200, 13);
     gripper_open();
     //*************************到下一个区域***************************//
-    PID_move(-30, 0, 0, 300, -180, 1);   // 在粗加工区回退
-    PID_move(0, 0, 0, 500, -180, 3);
-    car_move1(140, 140 + 680, 180, 180); // 从绿色出发
-    delay_ms1(100);
-
     mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, 90, 0);
-    PID_move(0, 0, 0, 1000, 90, 3);
-
-    car_move1(140, 140 + 620, 180, 150);
+    route_run(&rt->to_storage_2);
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //********************************码垛****************************
@@ -738,16 +710,10 @@ void app_run(void) {
     block_platform_set_slot(0x01);
 
     // 回到启停区
-    PID_move(-30, 0, 0, 300, 90, 1);     // 回退
-    car_move1(140, 220 + 650, 180, 180); // 从绿色出发
     move_all1(0.0f, 1000, 200, 0, 1000, 200, 64.8, 13);
-
     mypid.integral = 0;
-    PID_move(0, 0, 0, 1000, 0, 0);
-    PID_move(0, 0, 0, 1000, 0, 3);
-
-    car_move1(140, 2000 - 150, 180, 180);
-    car_move2(-130, 0, 150, 150);        // 在粗加工区往前靠
+    route_run(&rt->to_home);
+    delay_ms1(100);
 
     arm_reset();
 }
