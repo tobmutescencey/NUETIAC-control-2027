@@ -1,11 +1,6 @@
 #ifndef __PID_H
 #define __PID_H
-#include "Emm_V5.h"
-#include "LED.h"
-#include "board_hal.h"
-#include "stdio.h"
-#include "sys.h"
-
+#include <stdint.h>
 
 typedef struct {
     float kp, ki, kd;            // 三个系数

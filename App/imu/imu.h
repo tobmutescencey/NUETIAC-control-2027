@@ -1,6 +1,6 @@
 #ifndef __IMU_H
 #define __IMU_H
-#include "board_hal.h"
+#include <stdint.h>
 
 void imu_init(void);
 void imu_scan(float* fAcc, float* fGyro, float* fAngle);

@@ -1,8 +1,6 @@
 #ifndef __SERIAL_H
 #define __SERIAL_H
-#include "board_hal.h"
-
-#include <stdio.h>
+#include <stdint.h>
 
 extern uint8_t Serial_TxPacket[];
 extern uint8_t Serial_RxPacket[];

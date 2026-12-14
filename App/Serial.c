@@ -1,8 +1,6 @@
 #include "board_hal.h"
 #include "uart_hal.h"
 #include "wit_c_sdk.h"           // Device header
-#include <stdarg.h>
-#include <stdio.h>
 
 extern UART_HandleTypeDef huart1;
 

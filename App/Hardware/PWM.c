@@ -1,19 +1,9 @@
+#include "PWM.h"
 #include "board_hal.h"
 #include "delay.h"
 #include "math.h"
 #include "nailong_move.h"
 #include "servo.h"
-#include "timer_hal.h"                  // Device header
-
-typedef struct {
-    float start_angle;                  // 从什么角度开始
-    float target_angle;                 // 目标是旋转多少角度
-    float current_angle;                // 当前的角度是多少
-    int moving_flag;                    // 插值更新标志，1: 正在运动；0: 空闲
-    float t;                            // 时间变量，用于插值计算
-    float time;                         // 整个插值运动所需的时间
-    void (*SetServoAngle)(float angle); // 设置当前角度的函数指针
-} Servo_t;
 
 Servo_t turntable      = {60.84f, 0.0f, 60.84f, 0, 0, 0, Servo_SetAngle_Turntable};
 Servo_t gripper        = {2.7f, 2.7f, 2.7f, 0, 0, 0, Servo_SetAngle_Gripper};

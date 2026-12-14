@@ -1,7 +1,6 @@
 #include "board.h"
 
 /* Emm V5 bxCAN example by ZHANGDATOU: HAL transport adaptation. */
-extern CAN_HandleTypeDef hcan1;
 
 void nvic_init(void) {
     /* Priority grouping is set once by the board-level HAL startup. */

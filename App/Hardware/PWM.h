@@ -1,6 +1,6 @@
 #ifndef __PWM_H
 #define __PWM_H
-#include "board_hal.h"
+#include <stdint.h>
 
 // 定义伺服机构参数结构体
 typedef struct {

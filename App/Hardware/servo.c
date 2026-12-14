@@ -1,5 +1,4 @@
 #include "PWM.h"
-#include "board_hal.h" // Device header
 
 
 /**

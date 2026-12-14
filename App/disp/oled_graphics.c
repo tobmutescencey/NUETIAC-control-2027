@@ -1,6 +1,5 @@
 #include "oled_graphics.h"
 
-#include <stddef.h>
 #include <string.h>
 
 static uint8_t s_fb[OLED_W * OLED_PAGES];

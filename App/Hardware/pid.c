@@ -1,36 +1,29 @@
+#include "pid.h"
 #include "LED.h"
-#include "PWM.h"
 #include "board_hal.h"
 #include "delay.h"
 #include "imu.h"
-#include "pid.h"
-#include "switch_io.h"
-#include "timer_hal.h"
-#include "uart_hal.h"        // Device header
-#include "wit_c_sdk.h"
 #include "nailong_move.h"
-#include <math.h>
-#include <stdio.h>
 
-#define pi 3.1415926 / 180
-#define PID_PERIOD_MS 50U
+#define pi                 3.1415926 / 180
+#define PID_PERIOD_MS      50U
 #define IMU_YAW_TIMEOUT_MS 250U
 
-float feedbackValue     = 0; // 这里获取到被控对象的反馈值
+float feedbackValue     = 0;            // 这里获取到被控对象的反馈值
 float feedbackValue_pre = 0;
-float targetValue       = 0; // 这里获取到目标值
+float targetValue       = 0;            // 这里获取到目标值
 float fAcc[3], fGyro[3], fAngle[3];
 int vx, vy, omiga;
 volatile int flag;
-uint32_t delay_time      = 0;
-uint32_t real_time       = 0;
+uint32_t delay_time                = 0;
+uint32_t real_time                 = 0;
 volatile uint8_t motor_move_enable = 0;
-uint8_t PID_control_flag = 0;
-volatile uint8_t pid_imu_fault = 0;
-uint8_t circle           = 0;
-float same_time = 0; // 相邻角度相同的累计次数，仅作调试，不代表丢帧
+uint8_t PID_control_flag           = 0;
+volatile uint8_t pid_imu_fault     = 0;
+uint8_t circle                     = 0;
+float same_time                    = 0; // 相邻角度相同的累计次数，仅作调试，不代表丢帧
 
-PID mypid = {0};                 // 创建一个PID结构体变量
+PID mypid = {0};                        // 创建一个PID结构体变量
 
 extern TIM_HandleTypeDef htim4;
 
@@ -38,8 +31,10 @@ void Time_Init(void);
 void Clear_Init(void);
 
 static float wrap_angle(float angle) {
-    while (angle > 180.0f) angle -= 360.0f;
-    while (angle < -180.0f) angle += 360.0f;
+    while (angle > 180.0f)
+        angle -= 360.0f;
+    while (angle < -180.0f)
+        angle += 360.0f;
     return angle;
 }
 
@@ -99,10 +94,10 @@ void PID_DIL(int v_x, int v_y, int w, uint32_t time, float target) {
     targetValue = target;
     /* 每段重新建立控制状态，避免上一段积分和微分冲击带入下一段。 */
     imu_scan(fAcc, fGyro, fAngle);
-    mypid.error = wrap_angle(target - fAngle[2]);
+    mypid.error     = wrap_angle(target - fAngle[2]);
     mypid.lastError = mypid.error;
-    mypid.integral = 0;
-    mypid.output = 0;
+    mypid.integral  = 0;
+    mypid.output    = 0;
 }
 
 static void PID_Stop(void) {
@@ -123,7 +118,7 @@ static void PID_CheckImuFault(void) {
 
 static void PID_StartTimer(void) {
     if (pid_imu_fault || !imu_yaw_is_fresh(IMU_YAW_TIMEOUT_MS)) {
-        pid_imu_fault = 1;
+        pid_imu_fault     = 1;
         motor_move_enable = 0;
         PID_Stop();
         return;
@@ -135,9 +130,9 @@ static void PID_StartTimer(void) {
 }
 
 uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_choose) {
-    __HAL_TIM_DISABLE(&htim4);               // 先写完本段参数，再启动控制中断
-    flag = 0;                                // 运动标志位归零
-    set_accel(230);                           // 设置PID move 的加速度为 230rpm
+    __HAL_TIM_DISABLE(&htim4); // 先写完本段参数，再启动控制中断
+    flag = 0;                  // 运动标志位归零
+    set_accel(230);            // 设置PID move 的加速度为 230rpm
     mypid.maxOutput = 230;
     if (pid_choose == 0) {
         mypid.kp = 2;
@@ -164,7 +159,7 @@ uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_c
     PID_DIL(v_x, v_y, w, time, wrap_angle(target));
     PID_StartTimer();
     while (flag == 0) {};
-    flag            = 0;
+    flag = 0;
     __HAL_TIM_DISABLE(&htim4);
     /* USART2 全程持续接收，静止和位置模式期间也保持航向更新。 */
     PID_CheckImuFault();
@@ -174,7 +169,7 @@ uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_c
 
 void PID_move1(int v_x, int v_y, int w, uint32_t time, int target, int pid_choose) {
     __HAL_TIM_DISABLE(&htim4);
-    flag = 0;                                // 运动标志位归零
+    flag            = 0; // 运动标志位归零
     mypid.maxOutput = 230;
     if (pid_choose == 0) {
         mypid.kp = 1.5;
@@ -194,7 +189,7 @@ void PID_move1(int v_x, int v_y, int w, uint32_t time, int target, int pid_choos
 void PID_PeriodElapsed(void) {
     if (real_time < delay_time && motor_move_enable) {
         if (!imu_yaw_is_fresh(IMU_YAW_TIMEOUT_MS)) {
-            pid_imu_fault = 1;
+            pid_imu_fault     = 1;
             motor_move_enable = 0;
             PID_Stop();
             return;

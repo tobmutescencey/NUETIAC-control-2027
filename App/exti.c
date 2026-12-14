@@ -1,4 +1,3 @@
-#include "Serial.h"
 #include "board_hal.h"
 
 // 1. 按键中断回调函数

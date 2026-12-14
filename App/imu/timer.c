@@ -1,5 +1,4 @@
 #include "board_hal.h"
-#include "timer_hal.h" // Device header
 
 extern TIM_HandleTypeDef htim3;
 

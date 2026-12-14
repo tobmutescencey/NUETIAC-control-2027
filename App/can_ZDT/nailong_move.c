@@ -1,14 +1,13 @@
 #include "Emm_V5.h"
-#include "board_hal.h"                                // Device header
 #include "delay.h"
 #include "math.h"
 
-int car_move_speed            = 50;
-int a1                        = 70;
-int a                         = 230;
+int car_move_speed         = 50;
+int a1                     = 70;
+int a                      = 230;
 static float push_distance = 0.0f;
-static float current_pos      = 0.0f;
-static float current_pos1     = 0.0f;                 // 升降的位置
+static float current_pos   = 0.0f;
+static float current_pos1  = 0.0f;                    // 升降的位置
 double car_move_delay(float distance, uint16_t a_of_car, uint16_t speed_of_car, uint8_t direct);
 double lift_move_delay(float rounds, uint16_t a, uint16_t speed);
 void set_accel(int a_in);
@@ -57,11 +56,11 @@ void car_move_distance_x(float x) {
     int dt = 5;
     int v_x;
     int rounds = ABS(x) * 10.5;                                      // 实际的转动圈数
-    v_x         = car_move_speed * x / ABS(x);
-    speed[1]    = +v_x;
-    speed[2]    = -v_x;
-    speed[3]    = -v_x;
-    speed[4]    = +v_x;
+    v_x        = car_move_speed * x / ABS(x);
+    speed[1]   = +v_x;
+    speed[2]   = -v_x;
+    speed[3]   = -v_x;
+    speed[4]   = +v_x;
     if (speed[1] >= 0) {
         Emm_V5_Pos_Control(2, 0, speed[1], a1, rounds, false, true); // 正向
     } else {
@@ -98,11 +97,11 @@ void car_move_distance_y(float y) {
     int dt = 5;
     int v_y;
     int rounds = ABS(y) * 10.3;                                      // 实际的转动圈数
-    v_y         = car_move_speed * y / ABS(y);
-    speed[1]    = v_y;
-    speed[2]    = v_y;
-    speed[3]    = v_y;
-    speed[4]    = v_y;
+    v_y        = car_move_speed * y / ABS(y);
+    speed[1]   = v_y;
+    speed[2]   = v_y;
+    speed[3]   = v_y;
+    speed[4]   = v_y;
     if (speed[1] >= 0) {
         Emm_V5_Pos_Control(2, 0, speed[1], a1, rounds, false, true); // 正向
     } else {
@@ -137,8 +136,8 @@ double lift_control(int target_pos, uint16_t speed, uint8_t accel) {
     if (target_pos < 0.0f) {
         while (1) {}
     }
-    delay_ms1(10); // 放置堵塞can通信
-                   //  计算需要移动的距离和方向
+    delay_ms1(10);                                                   // 放置堵塞can通信
+                                                                     //  计算需要移动的距离和方向
     int move_distance = target_pos - current_pos1;
     uint8_t dir       = (move_distance > 0) ? 0 : 1;
 
@@ -206,8 +205,8 @@ double car_move_delay(float distance, uint16_t a_of_car, uint16_t speed_of_car, 
         rounds = ABS(distance) * 10.3;
     }
     double split_rounds = 320 * pow(speed_of_car, 2) / (a_of_car * 6);
-    double time_fenjie    = 2000 * speed_of_car / a_of_car;
-    double time           = 0;
+    double time_fenjie  = 2000 * speed_of_car / a_of_car;
+    double time         = 0;
     if (split_rounds >= rounds) {
         time = time_fenjie * pow((rounds / split_rounds), 0.5);
     } else {
@@ -230,8 +229,8 @@ double lift_move_delay(float rounds, uint16_t a, uint16_t speed) {
         a = 256;
     }
     double split_rounds = 320.0f * pow(speed, 2) / (a * 6.0f);
-    double time_fenjie    = 2000.0f * speed / a;
-    double time           = 0;
+    double time_fenjie  = 2000.0f * speed / a;
+    double time         = 0;
     if (split_rounds >= rounds) {
         time = time_fenjie * pow((rounds / split_rounds), 0.5);
     } else {

@@ -1,6 +1,5 @@
 #ifndef __SEVRVO_H
 #define __SEVRVO_H
-#include "board_hal.h"
 
 void Servo_Init(void);
 

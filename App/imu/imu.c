@@ -10,7 +10,6 @@
 #define ANGLE_UPDATE 0x04
 #define MAG_UPDATE   0x08
 #define READ_UPDATE  0x80
-extern UART_HandleTypeDef huart2;
 
 float realbaud                     = 0;
 volatile uint32_t imu_angle_count = 0;

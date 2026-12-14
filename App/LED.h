@@ -1,6 +1,5 @@
 #ifndef __LED_H
 #define __LED_H
-#include "board_hal.h"
 
 void LED_Init(void);
 void LED_Toggle0(void);
