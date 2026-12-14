@@ -128,7 +128,7 @@ void gripper_set_angle(float target, float time) {
 
 void gripper_close(void) { gripper_set_angle(8.0f, 1300); }
 
-void gripper_open(void) { gripper_set_angle(60.0f, 300); }
+void gripper_open(void) { gripper_set_angle(45.0f, 300); }
 
 // 20.0f度放置物块一
 // 20.0f+113.0f度放置物块二
