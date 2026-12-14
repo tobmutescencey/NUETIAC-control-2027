@@ -1,4 +1,4 @@
-#include "board_hal.h" // Device header
+#include "switch_io.h"
 
 void Switch_Init(void) {
     GPIO_InitTypeDef gpio = {0};

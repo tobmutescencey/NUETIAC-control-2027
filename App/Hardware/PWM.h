@@ -7,7 +7,7 @@ typedef struct {
     float start_angle;                  // 从什么角度开始
     float target_angle;                 // 目标是旋转多少角度
     float current_angle;                // 当前的角度是多少
-    int moving_flag;                    // 插值更新标志，1: 正在运动；0: 空闲
+    volatile int moving_flag;           // 主循环置 1，TIM2 中断完成插值后清零
     float t;                            // 时间变量，用于插值计算
     float time;                         // 整个插值运动所需的时间
     void (*SetServoAngle)(float angle); // 设置当前角度的函数指针
@@ -21,8 +21,8 @@ void PWM_SetCompare4(uint16_t Compare);
 void gripper_close(void);
 void gripper_open(void);
 void turntable_set_angle(float target, float time);
-void gripper_set_angle(float target_abs, float speed);
-void block_platform_set_angle(float target_abs, float speed);
+void gripper_set_angle(float target_abs, float time);
+void block_platform_set_angle(float target_abs, float time);
 void block_platform_set_slot(int pos);
 
 int move_all(

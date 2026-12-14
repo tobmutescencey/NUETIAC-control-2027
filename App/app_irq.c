@@ -2,14 +2,8 @@
  * 和原来手写 ISR 的差别：UIF 现在是 HAL 先清、再进回调（原来是回调后清）。
  * 这几个定时器都是 ms 级的周期任务，顺序差异不影响行为。 */
 #include "Serial.h"
-#include "board_hal.h"
+#include "timer_hal.h"
 
-extern TIM_HandleTypeDef htim2;
-extern TIM_HandleTypeDef htim4;
-extern TIM_HandleTypeDef htim5;
-
-void PWM_PeriodElapsed(void);
-void PID_PeriodElapsed(void);
 void imu_PeriodElapsed(void);
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef* htim) {

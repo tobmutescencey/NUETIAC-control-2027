@@ -112,6 +112,11 @@ static void CopeWitData(uint8_t ucIndex, uint16_t* p_data, uint32_t uiLen) {
         uiReg1Len = 3;
         uiReg2Len = 0;
     }
+    /* A fixed-size register reply may extend past the last requested register. */
+    if (uiReg1 >= REGSIZE)
+        return;
+    if (uiReg1Len > REGSIZE - uiReg1)
+        uiReg1Len = REGSIZE - uiReg1;
     if (uiReg1Len) {
         memcpy(&sReg[uiReg1], p_usReg1Val, uiReg1Len << 1);
         p_WitRegUpdateCbFunc(uiReg1, uiReg1Len);
@@ -122,25 +127,35 @@ static void CopeWitData(uint8_t ucIndex, uint16_t* p_data, uint32_t uiLen) {
     }
 }
 
+/* A damaged frame may already contain the start of the next one. */
+static void resync_serial(uint8_t header) {
+    uint32_t skip = 1;
+    while (skip < s_uiWitDataCnt && s_ucWitDataBuff[skip] != header)
+        ++skip;
+    s_uiWitDataCnt -= skip;
+    if (s_uiWitDataCnt)
+        memmove(s_ucWitDataBuff, s_ucWitDataBuff + skip, s_uiWitDataCnt);
+}
+
 void WitSerialDataIn(uint8_t ucData) {
     uint16_t usCRC16, usTemp, i, usData[4];
     uint8_t ucSum;
 
     if (p_WitRegUpdateCbFunc == NULL)
         return;
+    if (s_uiWitDataCnt >= sizeof(s_ucWitDataBuff))
+        s_uiWitDataCnt = 0;
     s_ucWitDataBuff[s_uiWitDataCnt++] = ucData;
     switch (s_uiProtoclo) {
     case WIT_PROTOCOL_NORMAL:
         if (s_ucWitDataBuff[0] != 0x55) {
-            s_uiWitDataCnt--;
-            memcpy(s_ucWitDataBuff, &s_ucWitDataBuff[1], s_uiWitDataCnt);
+            resync_serial(0x55);
             return;
         }
         if (s_uiWitDataCnt >= 11) {
             ucSum = __CaliSum(s_ucWitDataBuff, 10);
             if (ucSum != s_ucWitDataBuff[10]) {
-                s_uiWitDataCnt--;
-                memcpy(s_ucWitDataBuff, &s_ucWitDataBuff[1], s_uiWitDataCnt);
+                resync_serial(0x55);
                 return;
             }
             usData[0] = ((uint16_t)s_ucWitDataBuff[3] << 8) | s_ucWitDataBuff[2];
@@ -152,21 +167,21 @@ void WitSerialDataIn(uint8_t ucData) {
         }
         break;
     case WIT_PROTOCOL_MODBUS:
-        if (s_uiWitDataCnt > 2) {
-            if (s_ucWitDataBuff[1] != FuncR) {
-                s_uiWitDataCnt--;
-                memcpy(s_ucWitDataBuff, &s_ucWitDataBuff[1], s_uiWitDataCnt);
-                return;
+        while (s_uiWitDataCnt >= 3) {
+            const uint32_t bytes = s_ucWitDataBuff[2];
+            if (s_ucWitDataBuff[0] != s_ucAddr || s_ucWitDataBuff[1] != FuncR ||
+                !bytes || (bytes & 1u) || bytes + 5u > sizeof(s_ucWitDataBuff) ||
+                s_uiReadRegIndex + bytes / 2u > REGSIZE) {
+                resync_serial(s_ucAddr);
+                continue;
             }
-            if (s_uiWitDataCnt < (s_ucWitDataBuff[2] + 5))
+            if (s_uiWitDataCnt < bytes + 5u)
                 return;
-            usTemp = ((uint16_t)s_ucWitDataBuff[s_uiWitDataCnt - 2] << 8)
-                   | s_ucWitDataBuff[s_uiWitDataCnt - 1];
-            usCRC16 = __CRC16(s_ucWitDataBuff, s_uiWitDataCnt - 2);
+            usTemp = ((uint16_t)s_ucWitDataBuff[bytes + 3] << 8) | s_ucWitDataBuff[bytes + 4];
+            usCRC16 = __CRC16(s_ucWitDataBuff, bytes + 3);
             if (usTemp != usCRC16) {
-                s_uiWitDataCnt--;
-                memcpy(s_ucWitDataBuff, &s_ucWitDataBuff[1], s_uiWitDataCnt);
-                return;
+                resync_serial(s_ucAddr);
+                continue;
             }
             usTemp = s_ucWitDataBuff[2] >> 1;
             for (i = 0; i < usTemp; i++) {
@@ -174,14 +189,14 @@ void WitSerialDataIn(uint8_t ucData) {
                     ((uint16_t)s_ucWitDataBuff[(i << 1) + 3] << 8) | s_ucWitDataBuff[(i << 1) + 4];
             }
             p_WitRegUpdateCbFunc(s_uiReadRegIndex, usTemp);
-            s_uiWitDataCnt = 0;
+            s_uiWitDataCnt -= bytes + 5u;
+            if (s_uiWitDataCnt)
+                memmove(s_ucWitDataBuff, s_ucWitDataBuff + bytes + 5u, s_uiWitDataCnt);
         }
         break;
     case WIT_PROTOCOL_CAN:
     case WIT_PROTOCOL_I2C: s_uiWitDataCnt = 0; break;
     }
-    if (s_uiWitDataCnt == WIT_DATA_BUFF_SIZE)
-        s_uiWitDataCnt = 0;
 }
 int32_t WitI2cFuncRegister(WitI2cWrite write_func, WitI2cRead read_func) {
     if (!write_func)
@@ -280,7 +295,7 @@ int32_t WitWriteReg(uint32_t uiReg, uint16_t usData) {
 int32_t WitReadReg(uint32_t uiReg, uint32_t uiReadNum) {
     uint16_t usTemp, i;
     uint8_t ucBuff[8];
-    if ((uiReg + uiReadNum) >= REGSIZE)
+    if (uiReg >= REGSIZE || uiReadNum == 0 || uiReadNum > REGSIZE - uiReg)
         return WIT_HAL_INVAL;
     switch (s_uiProtoclo) {
     case WIT_PROTOCOL_NORMAL:

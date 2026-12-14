@@ -153,14 +153,48 @@ void route_run(const RouteSegment* seg) {
 }
 
 /* ---------------- 路线 1 ---------------- */
-static const RouteStep r1_to_qr[]        = {};
-static const RouteStep r1_to_raw_1[]     = {};
-static const RouteStep r1_to_process_1[] = {};
-static const RouteStep r1_to_storage_1[] = {};
-static const RouteStep r1_to_raw_2[]     = {};
-static const RouteStep r1_to_process_2[] = {};
-static const RouteStep r1_to_storage_2[] = {};
-static const RouteStep r1_to_home[]      = {};
+static const RouteStep r1_to_qr[]        = {
+     {0.0f,   800.0f,   0.0f, " 扫二维码(板 y600+,比车高450)"},
+};
+static const RouteStep r1_to_raw_1[]     = {
+     {0.0f,   100.0f,   0.0f,   "扫完二维码前移100mm到路中心"},
+        {0.0f,     0.0f,  90.0f,            "逆时针90度向路中心"},
+        {0.0f,   900.0f,   0.0f,                    "走到路中心"},
+        {0.0f,     0.0f, -90.0f,          "顺时针90度向圆盘进发"},
+        {0.0f,   900.0f,   0.0f,                      "走到圆盘"},
+        {0.0f,     0.0f,  90.0f,    "逆时针90度横向准备夹取物块"},
+};
+static const RouteStep r1_to_process_1[] = {
+    {0.0f,     0.0f,  90.0f,          "逆时针90度向粗加工区"},
+        {0.0f,  1800.0f,   0.0f,                              ""},
+        {0.0f,     0.0f,  90.0f,                  "粗加工区干活"},
+};
+static const RouteStep r1_to_storage_1[] = {
+     {0.0f,  -900.0f,   0.0f,                              ""},
+        {0.0f,     0.0f, -90.0f,                              ""},
+        {0.0f,  -900.0f,   0.0f,        "到达暂存区，完成第一轮"}
+};
+static const RouteStep r1_to_raw_2[]     = {
+     {0.0f,  -900.0f,   0.0f,                              ""},
+        {0.0f,     0.0f, -90.0f,                              ""},
+        {0.0f,  -900.0f,   0.0f,                      "到达圆盘"}
+};
+static const RouteStep r1_to_process_2[] = {
+    {0.0f,     0.0f,  90.0f,          "逆时针90度向粗加工区"},
+        {0.0f,  1800.0f,   0.0f,                              ""},
+        {0.0f,     0.0f,  90.0f,                  "粗加工区干活"},
+};
+static const RouteStep r1_to_storage_2[] = {
+    {0.0f,  -900.0f,   0.0f,                              ""},
+        {0.0f,     0.0f, -90.0f,                              ""},
+        {0.0f,  -900.0f,   0.0f,        "到达暂存区，完成第二轮"},
+};
+static const RouteStep r1_to_home[]      = {
+    {0.0f,   900.0f,   0.0f,                              ""},
+        {0.0f,     0.0f,  90.0f,                              ""},
+        {0.0f,  1800.0f,   0.0f,                              ""},
+        {0.0f,     0.0f,  90.0f,                   "回到启停区2"},
+};
 /* ---------------- 路线 2 ---------------- */
 static const RouteStep r2_to_qr[]        = {};
 static const RouteStep r2_to_raw_1[]     = {};

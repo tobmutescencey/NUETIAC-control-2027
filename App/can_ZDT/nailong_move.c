@@ -1,18 +1,14 @@
 #include "Emm_V5.h"
-#include "board_hal.h"                                // Device header
 #include "delay.h"
+#include "nailong_move.h"
 #include "math.h"
 
 int car_move_speed            = 50;
 int a1                        = 70;
 int a                         = 230;
-static float push_distance = 0.0f;
 static float current_pos      = 0.0f;
 static float current_pos1     = 0.0f;                 // 升降的位置
-double car_move_delay(float distance, uint16_t a_of_car, uint16_t speed_of_car, uint8_t direct);
 double lift_move_delay(float rounds, uint16_t a, uint16_t speed);
-void set_accel(int a_in);
-void set_speed_accel(int a, int speed);
 
 void car_move(int v_x, int v_y, int w) {
     int speed[5];
@@ -196,6 +192,10 @@ void push_reset(void) { push_control(0.0f, 1000, 200); }
         放置前后指令的覆盖
 */
 double car_move_delay(float distance, uint16_t a_of_car, uint16_t speed_of_car, uint8_t direct) {
+    if (ABS(distance) <= 2 || speed_of_car == 0) {
+        delay_ms1(200);
+        return 200;
+    }
     if (a_of_car == 0) {
         a_of_car = 256;
     }
@@ -206,15 +206,12 @@ double car_move_delay(float distance, uint16_t a_of_car, uint16_t speed_of_car, 
         rounds = ABS(distance) * 10.3;
     }
     double split_rounds = 320 * pow(speed_of_car, 2) / (a_of_car * 6);
-    double time_fenjie    = 2000 * speed_of_car / a_of_car;
+    double time_fenjie  = 2000.0 * speed_of_car / a_of_car;
     double time           = 0;
     if (split_rounds >= rounds) {
         time = time_fenjie * pow((rounds / split_rounds), 0.5);
     } else {
-        time = 1000 * (rounds - split_rounds) / (320 * speed_of_car / 6) + time_fenjie;
-    }
-    if (ABS(distance) <= 2) {
-        time = 200;
+        time = 1000 * (rounds - split_rounds) / (320.0 * speed_of_car / 6) + time_fenjie;
     }
     delay_ms1((int)time);
     return time;
@@ -226,6 +223,9 @@ double car_move_delay(float distance, uint16_t a_of_car, uint16_t speed_of_car, 
         放置前后指令的覆盖
 */
 double lift_move_delay(float rounds, uint16_t a, uint16_t speed) {
+    if (speed == 0) {
+        return 200;
+    }
     if (a == 0) {
         a = 256;
     }
@@ -235,7 +235,7 @@ double lift_move_delay(float rounds, uint16_t a, uint16_t speed) {
     if (split_rounds >= rounds) {
         time = time_fenjie * pow((rounds / split_rounds), 0.5);
     } else {
-        time = 1000 * (rounds - split_rounds) / (320 * speed / 6) + time_fenjie;
+        time = 1000 * (rounds - split_rounds) / (320.0 * speed / 6) + time_fenjie;
     }
     time = time * 0.5f;
     if (ABS(time) <= 200) {

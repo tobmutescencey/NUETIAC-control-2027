@@ -1,6 +1,4 @@
-#include "board_hal.h"
-
-void LED_Toggle(void);
+#include "LED.h"
 
 void LED_Init(void) {
     GPIO_InitTypeDef gpio = {0};

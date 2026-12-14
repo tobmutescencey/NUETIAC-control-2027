@@ -1,14 +1,13 @@
-#include "board_hal.h"
+#include "Serial.h"
 #include "uart_hal.h"
-#include "wit_c_sdk.h"           // Device header
-#include <stdarg.h>
-#include <stdio.h>
-
-extern UART_HandleTypeDef huart1;
+#include "vision_frame.h"
+#include "wit_c_sdk.h"
 
 uint8_t Serial_TxPacket[9];      // 定义发送数据包数组，数据包格式：FF 01 02 03 04 05 06 07 08 09 FE
-uint8_t Serial_RxPacket[9];      // 定义接收数据包数组,接受九个数据
-uint8_t Serial_RxFlag;           // 定义接收数据包标志位
+uint8_t Serial_RxPacket[VISION_PAYLOAD_SIZE]; // 主循环最近一次取出的完整帧
+static VisionFrame rx_frame;
+static uint8_t pending_packet[VISION_PAYLOAD_SIZE];
+static volatile uint8_t Serial_RxFlag;
 volatile uint32_t Serial_RxTick; // 最后一帧收完的时刻(HAL_GetTick 毫秒)
 int code1[3] = {0, 0, 0};
 int code2[3] = {0, 0, 0};
@@ -68,7 +67,7 @@ void Serial_SendArray(uint8_t* Array, uint16_t Length) {
  * 返 回 值：无
  */
 void Serial_SendString(char* String) {
-    uint8_t i;
+    size_t i;
     for (i = 0; String[i] != '\0'; i++) // 遍历字符数组（字符串），遇到字符串结束标志位后停止
     {
         Serial_SendByte(String[i]);     // 依次调用Serial_SendByte发送每个字节数据
@@ -93,57 +92,16 @@ void Serial_SendPacket(void) {
  * 返 回 值：串口接收数据包标志位，范围：0~1，接收到数据包后，标志位置1，读取后标志位自动清零
  */
 uint8_t Serial_GetRxFlag(void) {
-    if (Serial_RxFlag == 1) // 如果标志位为1
-    {
-        Serial_RxFlag = 0;
-        return 1;           // 则返回1，并自动清零标志位
-    }
-    return 0;               // 如果标志位为0，则返回0
-}
+    if (!Serial_RxFlag)
+        return 0;
 
-static uint8_t RxState = 0; // 定义表示当前状态机状态的静态变量
-
-void set_Rxstate(uint8_t i) { RxState = i; }
-
-/**
- * 函    数：USART1中断函数
- * 参    数：无
- * 返 回 值：无
- * 注意事项：此函数为中断函数，无需调用，中断触发后自动执行
- *           函数名为预留的指定名称，可以从启动文件复制
- *           请确保函数名正确，不能有任何差异，否则中断函数将不能进入
- */
-
-static void Serial_RxByte(uint8_t RxData) {
-    static uint8_t pRxPacket = 0;
-    /*使用状态机的思路，依次处理数据包的不同部分*/
-
-    /*当前状态为0，接收数据包包头*/
-    if (RxState == 0) {
-        if (RxData == 0xFF) // 如果数据确实是包头
-        {
-            RxState   = 1;  // 置下一个状态
-            pRxPacket = 0;  // 数据包的位置归零
-        }
-    }
-    /*当前状态为1，接收数据包数据*/
-    else if (RxState == 1) {
-        Serial_RxPacket[pRxPacket] = RxData; // 将数据存入数据包数组的指定位置
-        pRxPacket++;                         // 数据包的位置自增
-        if (pRxPacket >= 9)                  // 如果收够9个数据
-        {
-            RxState = 2;                     // 置下一个状态
-        }
-    }
-    /*当前状态为2，接收数据包包尾*/
-    else if (RxState == 2) {
-        if (RxData == 0xFE)    // 如果数据确实是包尾部
-        {
-            RxState       = 0; // 状态归0
-            Serial_RxFlag = 1; // 接收数据包标志位置1，成功接收一个数据包
-            Serial_RxTick = HAL_GetTick();
-        }
-    }
+    /* 新帧只更新 pending_packet，主循环处理期间 Serial_RxPacket 保持不变。 */
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    memcpy(Serial_RxPacket, pending_packet, sizeof(Serial_RxPacket));
+    Serial_RxFlag = 0;
+    __set_PRIMASK(primask);
+    return 1;
 }
 
 /* One receive buffer per peripheral; HAL alone reads the receive register. */
@@ -184,7 +142,10 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef* huart) {
     if (huart->Instance == USART1) {
         byte = uart1_rx_byte;
         UART_HAL_ReceiveStart(huart);
-        Serial_RxByte(byte);
+        if (vision_frame_push(&rx_frame, byte, pending_packet)) {
+            Serial_RxTick = HAL_GetTick();
+            Serial_RxFlag = 1;
+        }
     } else if (huart->Instance == USART2) {
         byte = uart2_rx_byte;
         /* HAL 的单字节接收完成后会关闭 RXNE，必须逐字节重新挂接。 */
@@ -197,6 +158,8 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
     /* 原实现靠 UART_HAL_IRQHandler 的收尾重开；改成回调里自己重开，
      * 否则一次 ORE 就永久停收。 */
     __HAL_UART_CLEAR_OREFLAG(huart);
+    if (huart->Instance == USART1)
+        rx_frame.count = 0;
     UART_HAL_ReceiveStart(huart);
 }
 

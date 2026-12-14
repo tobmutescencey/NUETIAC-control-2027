@@ -219,10 +219,21 @@ payload[7..8]  填充，不看
 
 ### 收发实现
 
-`App/Serial.c`：接收用状态机（等 0xFF → 收 9 字节 → 等 0xFE），收满置 `Serial_RxFlag`，
-同时记 `Serial_RxTick`，保留作接收时间记录。发送只有 `Serial_SendByte()` 一个字节一个字节发。
+`App/vision_frame.h` 按固定帧长校验帧头和帧尾，帧尾出错时保留已收到的下一帧前缀。
+`App/Serial.c` 的中断只发布最近一帧完整数据，同时记录 `Serial_RxTick`。
+主循环调用 `Serial_GetRxFlag()` 返回 1 时，`Serial_RxPacket` 更新为该帧的快照，直至下次成功取帧。
 
 `Serial_SendPacket()` 是 7 字节旧格式（`FF + 7 + FE`），**全工程没有调用点**，留着不影响。
+
+### 串口解析测试
+
+在已创建 `build/` 的工程根目录用电脑端 GCC 运行，无需接开发板。测试覆盖视觉帧截断、
+IMU 错帧后重新同步、Modbus 异常长度和寄存器边界。
+
+```powershell
+gcc -std=c11 -O2 -Wall -Werror -IApp -IApp/imu Test/host/test_serial.c App/imu/wit_c_sdk.c -o build/test_serial.exe
+.\build\test_serial.exe
+```
 
 ## ecbridge（视觉侧桥接进程）
 

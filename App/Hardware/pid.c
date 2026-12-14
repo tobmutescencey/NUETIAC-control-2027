@@ -1,16 +1,11 @@
 #include "LED.h"
-#include "PWM.h"
 #include "board_hal.h"
 #include "delay.h"
 #include "imu.h"
 #include "pid.h"
-#include "switch_io.h"
 #include "timer_hal.h"
 #include "uart_hal.h"        // Device header
-#include "wit_c_sdk.h"
 #include "nailong_move.h"
-#include <math.h>
-#include <stdio.h>
 
 #define pi 3.1415926 / 180
 #define PID_PERIOD_MS 50U

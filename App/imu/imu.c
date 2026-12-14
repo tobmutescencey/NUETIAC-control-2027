@@ -1,4 +1,3 @@
-#include "board_hal.h"
 #include "delay.h"
 #include "imu.h"
 #include "timer.h"
@@ -15,9 +14,8 @@ extern UART_HandleTypeDef huart2;
 float realbaud                     = 0;
 volatile uint32_t imu_angle_count = 0;
 volatile uint32_t imu_angle_tick = 0;
-static volatile char s_cDataUpdate = 0, s_cCmd = 0xff;
+static volatile uint8_t s_cDataUpdate = 0;
 const uint32_t c_uiBaud[10] = {0, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600};
-static void CmdProcess(void);
 static void AutoScanSensor(void);
 static void SensorUartSend(uint8_t* p_data, uint32_t uiSize);
 static void SensorDataUpdata(uint32_t uiReg, uint32_t uiRegNum);
@@ -61,98 +59,6 @@ void Uart2Send(unsigned char* p_data, unsigned int uiSize) {
         UART_HAL_WriteData(&huart2, *p_data++);
     }
     UART_HAL_WaitComplete(&huart2);
-}
-
-void CopeCmdData(unsigned char ucData) {
-    static unsigned char s_ucData[50], s_ucRxCnt = 0;
-
-    s_ucData[s_ucRxCnt++] = ucData;
-    if (s_ucRxCnt < 3)
-        return;                       // Less than three data returned
-    if (s_ucRxCnt >= 50)
-        s_ucRxCnt = 0;
-    if (s_ucRxCnt >= 3) {
-        if ((s_ucData[1] == '\r') && (s_ucData[2] == '\n')) {
-            s_cCmd = s_ucData[0];
-            memset(s_ucData, 0, 50);  //
-            s_ucRxCnt = 0;
-        } else {
-            s_ucData[0] = s_ucData[1];
-            s_ucData[1] = s_ucData[2];
-            s_ucRxCnt   = 2;
-        }
-    }
-}
-static void ShowHelp(void) {
-    //	printf("\r\n************************	 WIT_SDK_DEMO	************************");
-    //	printf("\r\n************************          HELP           ************************\r\n");
-    //	printf("UART SEND:a\\r\\n   Acceleration calibration.\r\n");
-    //	printf("UART SEND:m\\r\\n   Magnetic field calibration,After calibration send:   e\\r\\n to
-    //indicate the end\r\n"); 	printf("UART SEND:U\\r\\n   Bandwidth increase.\r\n"); 	printf("UART
-    //SEND:u\\r\\n   Bandwidth reduction.\r\n"); 	printf("UART SEND:B\\r\\n   Baud rate increased to
-    //115200.\r\n"); 	printf("UART SEND:b\\r\\n   Baud rate reduction to 9600.\r\n"); 	printf("UART
-    //SEND:R\\r\\n   The return rate increases to 10Hz.\r\n"); 	printf("UART SEND:r\\r\\n   The
-    //return rate reduction to 1Hz.\r\n"); 	printf("UART SEND:C\\r\\n   Basic return content:
-    //acceleration, angular velocity, angle, magnetic field.\r\n"); 	printf("UART SEND:c\\r\\n Return
-    //content: acceleration.\r\n"); 	printf("UART SEND:h\\r\\n   help.\r\n");
-    //	printf("******************************************************************************\r\n");
-}
-
-static void CmdProcess(void) {
-    switch (s_cCmd) {
-        //		case 'a':
-        //			if(WitStartAccCali() != WIT_HAL_OK)
-        //				//printf("\r\nSet AccCali Error\r\n");
-        //			break;
-        //		case 'm':
-        //			if(WitStartMagCali() != WIT_HAL_OK)
-        //				//printf("\r\nSet MagCali Error\r\n");
-        //			break;
-        //		case 'e':
-        //			if(WitStopMagCali() != WIT_HAL_OK)
-        //				//printf("\r\nSet MagCali Error\r\n");
-        //			break;
-        //		case 'u':
-        //			if(WitSetBandwidth(BANDWIDTH_5HZ) != WIT_HAL_OK)
-        //				//printf("\r\nSet Bandwidth Error\r\n");
-        //			break;
-        //		case 'U':
-        //			if(WitSetBandwidth(BANDWIDTH_256HZ) != WIT_HAL_OK)
-        //				//printf("\r\nSet Bandwidth Error\r\n");
-        //			break;
-        //		case 'B':
-        //			if(WitSetUartBaud(WIT_BAUD_115200) != WIT_HAL_OK)
-        //				printf("\r\nSet Baud Error\r\n");
-        //			else
-        //				Usart2Init(c_uiBaud[WIT_BAUD_115200]);
-        //			break;
-        //		case 'b':
-        //			if(WitSetUartBaud(WIT_BAUD_9600) != WIT_HAL_OK)
-        //				printf("\r\nSet Baud Error\r\n");
-        //			else
-        //				Usart2Init(c_uiBaud[WIT_BAUD_9600]);
-        //			break;
-        //		case 'R':
-        //			if(WitSetOutputRate(RRATE_10HZ) != WIT_HAL_OK)
-        //				printf("\r\nSet Rate Error\r\n");
-        //			break;
-        //		case 'r':
-        //			if(WitSetOutputRate(RRATE_1HZ) != WIT_HAL_OK)
-        //				printf("\r\nSet Rate Error\r\n");
-        //			break;
-        //		case 'C':
-        //			if(WitSetContent(RSW_ACC|RSW_GYRO|RSW_ANGLE|RSW_MAG) != WIT_HAL_OK)
-        //				printf("\r\nSet RSW Error\r\n");
-        //			break;
-        //		case 'c':
-        //			if(WitSetContent(RSW_ACC) != WIT_HAL_OK)
-        //				printf("\r\nSet RSW Error\r\n");
-        //			break;
-        //		case 'h':
-        //			ShowHelp();
-        //			break;
-    }
-    s_cCmd = 0xff;
 }
 
 static void SensorUartSend(uint8_t* p_data, uint32_t uiSize) { Uart2Send(p_data, uiSize); }
@@ -203,7 +109,6 @@ static void AutoScanSensor(void) {
             WitReadReg(AX, 3);
             delay_ms(100);
             if (s_cDataUpdate != 0) {
-                ShowHelp();
                 return;
             }
             iRetry--;

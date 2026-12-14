@@ -1,9 +1,7 @@
-#include "Emm_V5.h"
 #include "LED.h"
 #include "PWM.h"
 #include "Serial.h"
 #include "board.h"
-#include "board_hal.h"
 #include "delay.h"
 #include "disp.h"
 #include "exti.h"
@@ -246,7 +244,8 @@ static void align_car_to_turntable(float tt) {
         if (seen == 0) {        // 转盘在转（三块都判不出 still）或者车偏出视野
             if (++zero_miss >= 5) {
                 zero_miss          = 0;
-                const float target = 20.0f * (float)(iter / 2 + 1) * ((iter % 2) ? -1.0f : 1.0f);
+                const unsigned pair = iter / 2u + 1u; // 左右各一次，共用同一个搜索幅度
+                const float target = 20.0f * pair * ((iter % 2) ? -1.0f : 1.0f);
                 car_move_distance(target - scan_pos, 0, 80, 60);
                 scan_pos = target;
                 delay_ms1(800);

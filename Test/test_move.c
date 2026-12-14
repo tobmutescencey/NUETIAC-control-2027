@@ -3,13 +3,14 @@
  *       cmake --build build/Test --target nailong_move_test
  * cmake --build build/Test --target flash_test
  */
+#include "Emm_V5.h"
 #include "LED.h"
 #include "PWM.h"
+#include "board.h"
 #include "board_hal.h"
 #include "delay.h"
 #include "gpio.h"
 #include "imu.h"
-#include "nailong_move.h"
 #include "pid.h"
 #include "switch_io.h"
 #include "tim.h"

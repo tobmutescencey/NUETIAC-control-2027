@@ -1,25 +1,13 @@
-#include "board_hal.h"
+#include "PWM.h"
 #include "delay.h"
 #include "math.h"
 #include "nailong_move.h"
 #include "servo.h"
 #include "timer_hal.h"                  // Device header
 
-typedef struct {
-    float start_angle;                  // 从什么角度开始
-    float target_angle;                 // 目标是旋转多少角度
-    float current_angle;                // 当前的角度是多少
-    int moving_flag;                    // 插值更新标志，1: 正在运动；0: 空闲
-    float t;                            // 时间变量，用于插值计算
-    float time;                         // 整个插值运动所需的时间
-    void (*SetServoAngle)(float angle); // 设置当前角度的函数指针
-} Servo_t;
-
 Servo_t turntable      = {60.84f, 0.0f, 60.84f, 0, 0, 0, Servo_SetAngle_Turntable};
 Servo_t gripper        = {2.7f, 2.7f, 2.7f, 0, 0, 0, Servo_SetAngle_Gripper};
 Servo_t block_platform = {20.0f, 20.0f, 20.0f, 0, 0, 0, Servo_SetAngle_BlockPlatform};
-
-extern TIM_HandleTypeDef htim2;
 
 void PWM_Init(void) {
     GPIO_InitTypeDef gpio = {0};
@@ -63,10 +51,14 @@ void PWM_SetCompare4(uint16_t Compare) {
     __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, Compare); // 设置CCR4的值
 }
 
-// 公共函数：设置目标角度（相对变化量）********
-void set_servo_angle(Servo_t* servo, float target) {
+/* 目标、时长和标志一起更新，避免 TIM2 用新目标配旧时长。 */
+static void start_servo(Servo_t* servo, float target, float time) {
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
     servo->target_angle = target;
+    servo->time         = time;
     servo->moving_flag  = 1;
+    __set_PRIMASK(primask);
 }
 
 // 插值函数
@@ -88,7 +80,7 @@ void servo_update(Servo_t* servo) {
     double tau, s;
     if (servo->moving_flag == 1) {
         servo->t += 20;
-        tau = servo->t / servo->time;
+        tau = servo->time > 0.0f ? servo->t / servo->time : 1.0f;
         if (tau <= 0.0) {
             servo->current_angle = servo->start_angle;
         } else if (tau >= 1.0) {
@@ -109,30 +101,19 @@ void servo_update(Servo_t* servo) {
 //???度为放置到物块平台的位置
 // 77.4度为初始位置
 void turntable_set_angle(float target, float time) {
-    Servo_t* servo = &turntable;
     target -= 7.9f;
     if (target <= 25.8f) {
         target = 25.8f;
     }
-    servo->target_angle = target;
-    servo->time         = time;
-    servo->moving_flag  = 1;
-    // 等待运动完成，注意这里改为等待moving_flag为0
-    //    while(servo->moving_flag != 0){}
-    //    delay_ms1(50);
+    start_servo(&turntable, target, time);
 }
 
 // 2.7度为初始位置
 // 10度为抓物块的位置
 // 60度张开夹爪
 void gripper_set_angle(float target, float time) {
-    target -= 1.0f;
-    Servo_t* servo      = &gripper;
-    servo->target_angle = target;
-    servo->time         = time;
-    servo->moving_flag  = 1;
-    // 等待运动完成，注意这里改为等待moving_flag为0
-    while (servo->moving_flag != 0) {}
+    start_servo(&gripper, target - 1.0f, time);
+    while (gripper.moving_flag != 0) {}
     delay_ms1(30);
 }
 
@@ -144,14 +125,7 @@ void gripper_open(void) { gripper_set_angle(60.0f, 300); }
 // 20.0f+113.0f度放置物块二
 // 20.0f+113.0f+117.0f度放置物块三
 void block_platform_set_angle(float target, float time) {
-    target -= 0.0f;
-    Servo_t* servo      = &block_platform;
-    servo->target_angle = target;
-    servo->time         = time;
-    servo->moving_flag  = 1;
-    // 等待运动完成，注意这里改为等待moving_flag为0
-    //    while(servo->moving_flag != 0){}
-    //    delay_ms1(50);
+    start_servo(&block_platform, target, time);
 }
 
 void block_platform_set_slot(int pos) {
