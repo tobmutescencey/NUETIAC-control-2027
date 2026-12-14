@@ -5,7 +5,7 @@
 ***	编写作者：ZHANGDATOU
 ***	技术支持：张大头闭环伺服
 ***	淘宝店铺：https://zhangdatou.taobao.com
-***	CSDN博客：http s://blog.csdn.net/zhangdatou666
+***	CSDN博客：https://blog.csdn.net/zhangdatou666
 ***	qq交流群：262438510
 **********************************************************/
 
