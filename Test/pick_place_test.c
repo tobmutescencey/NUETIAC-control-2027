@@ -1,10 +1,7 @@
-/* 夹取动作测试固件（独立于 test_move.c）。
+/* 夹取动作测试。
  * cmake --preset Test
  * cmake --build build/Test --target nailong_pick_place_test
  * cmake --build build/Test --target flash_pick_place_test
- *
- * 臂/舵机上电前人工摆到位（和主程序一样，current_pos/current_pos1 上电恒为 0）。
- * 每按一下 PC9 开关执行下一个动作，LED0 闪两下表示做完。g_arm_step = 当前动作号。
  */
 #include "LED.h"
 #include "PWM.h"
@@ -21,7 +18,7 @@ void pick_ring(uint8_t ring_no);
 void stack_block(uint8_t task);
 void turntable_grab(uint8_t task);
 
-volatile uint32_t g_arm_step; /* 1..N 当前动作号；0 = 未开始/一轮结束 */
+volatile uint32_t g_arm_step;
 
 CAN_HandleTypeDef hcan1;
 
@@ -32,14 +29,14 @@ void SystemClock_Config(void) {
     __HAL_RCC_PWR_CLK_ENABLE();
     __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
 
-    RCC_OscInitStruct.OscillatorType      = RCC_OSCILLATORTYPE_HSE;
-    RCC_OscInitStruct.HSEState            = RCC_HSE_ON;
-    RCC_OscInitStruct.PLL.PLLState        = RCC_PLL_ON;
-    RCC_OscInitStruct.PLL.PLLSource       = RCC_PLLSOURCE_HSE;
-    RCC_OscInitStruct.PLL.PLLM            = 8;
-    RCC_OscInitStruct.PLL.PLLN            = 336;
-    RCC_OscInitStruct.PLL.PLLP            = RCC_PLLP_DIV2;
-    RCC_OscInitStruct.PLL.PLLQ            = 7;
+    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+    RCC_OscInitStruct.HSEState       = RCC_HSE_ON;
+    RCC_OscInitStruct.PLL.PLLState   = RCC_PLL_ON;
+    RCC_OscInitStruct.PLL.PLLSource  = RCC_PLLSOURCE_HSE;
+    RCC_OscInitStruct.PLL.PLLM       = 8;
+    RCC_OscInitStruct.PLL.PLLN       = 336;
+    RCC_OscInitStruct.PLL.PLLP       = RCC_PLLP_DIV2;
+    RCC_OscInitStruct.PLL.PLLQ       = 7;
     if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) {
         Error_Handler();
     }
@@ -85,12 +82,19 @@ typedef struct {
     uint8_t arg;
 } ArmAction;
 
-/* turntable_grab == app.c 里的 grab_at_position（后者是 static 壳） */
 static const ArmAction ACTIONS[] = {
-    {turntable_grab, 0x01}, {turntable_grab, 0x02}, {turntable_grab, 0x03},
-    {place_ring, 0x01},     {place_ring, 0x02},     {place_ring, 0x03},
-    {pick_ring, 0x01},      {pick_ring, 0x02},      {pick_ring, 0x03},
-    {stack_block, 0x01},    {stack_block, 0x02},    {stack_block, 0x03},
+    {turntable_grab, 0x01},
+    {turntable_grab, 0x02},
+    {turntable_grab, 0x03},
+    {    place_ring, 0x01},
+    {    place_ring, 0x02},
+    {    place_ring, 0x03},
+    {     pick_ring, 0x01},
+    {     pick_ring, 0x02},
+    {     pick_ring, 0x03},
+    {   stack_block, 0x01},
+    {   stack_block, 0x02},
+    {   stack_block, 0x03},
 };
 
 int main(void) {
@@ -105,11 +109,10 @@ int main(void) {
     delay_init(168);
     board_init();
     LED_Init();
-    PWM_Init();    /* TIM2 三路舵机 */
-    Timer6_Init(); /* delay_ms1 */
+    PWM_Init();
+    Timer6_Init();
     Switch_Init();
 
-    /* 和 arm_home() 一样：张爪 + 圆台回初始角 */
     gripper_open();
     turntable_set_angle(77.4f, 300);
     block_platform_set_angle(28.0f, 300);
