@@ -192,121 +192,8 @@ static void arm_to_recog(float tt) {
     move_all(60.0f, 1000, 200, 0, 2000, 200, tt, 13);
 }
 
-/**
- * @brief    两点之间的像素距离
- * @param    x1,y1 ：第一点
- * @param    x2,y2 ：第二点
- * @retval   距离(px)
- */
-static float dist_xy(float x1, float y1, float x2, float y2) {
-    const float dx = x1 - x2;
-    const float dy = y1 - y2;
-    return sqrtf(dx * dx + dy * dy);
-}
-
-/**
- * @brief    把车对准料盘：任意两块各对准一个位置就通过，否则一步挪到位
- * @param    tt ：圆台角（识别位姿态），第一轮 200.0f、第二轮 278.0f
- * @retval   无（对上、放弃都在函数内 return）
- */
-static void align_car_to_turntable(float tt) {
-    /* 比例尺：三块在 r=100mm 的圆上，标定表重心到三点的平均距离就是 100mm 的像素数 */
-    const float gx = ((float)GRAB_POS_X[0] + (float)GRAB_POS_X[1] + (float)GRAB_POS_X[2]) / 3.0f;
-    const float gy = ((float)GRAB_POS_Y[0] + (float)GRAB_POS_Y[1] + (float)GRAB_POS_Y[2]) / 3.0f;
-    const float ar = (dist_xy((float)GRAB_POS_X[0], (float)GRAB_POS_Y[0], gx, gy)
-                      + dist_xy((float)GRAB_POS_X[1], (float)GRAB_POS_Y[1], gx, gy)
-                      + dist_xy((float)GRAB_POS_X[2], (float)GRAB_POS_Y[2], gx, gy))
-                   / 3.0f;
-    if (ar < 10.0f) {
-        return; // 标定表坏了
-    }
-    const float mmpp = 100.0f / ar;
-
-    // arm_to_recog(tt);           // 量之前必须站在标定时的那个臂姿上
-
-    float scan_pos    = 0.0f;
-    float last_worst  = 1e9f;   // 上一轮的残差，用来判"挪了也没变好"
-    uint8_t zero_miss = 0;      // 连续"一块都没回"的次数，够了才认为车偏了
-    const uint32_t t0 = HAL_GetTick();
-    for (uint8_t iter = 0; iter < 20 && HAL_GetTick() - t0 < 25000u; ++iter) {
-        float px[3], py[3];
-        uint8_t seen = 0;
-        for (uint8_t i = 0; i < 3; ++i) {
-            if (query_block_seen((uint8_t)slot_order[i]) == 0) {
-                delay_ms1(250);
-                continue;
-            }
-            px[seen] = (float)pkt_px(Serial_RxPacket, 0);
-            py[seen] = (float)pkt_px(Serial_RxPacket, 4);
-            ++seen;
-            delay_ms1(250);     // 给另外两块留静止窗口
-        }
-
-        if (seen == 0) {        // 转盘在转（三块都判不出 still）或者车偏出视野
-            if (++zero_miss >= 5) {
-                zero_miss          = 0;
-                const float target = 20.0f * (float)(iter / 2 + 1) * ((iter % 2) ? -1.0f : 1.0f);
-                car_move_distance(target - scan_pos, 0, 80, 60);
-                scan_pos = target;
-                delay_ms1(800);
-            } else {
-                delay_ms1(300); // 等转盘停到下一个 120°
-            }
-            continue;
-        }
-        if (seen == 1) {        // 只看到一块：三选一定不出方向，等下一轮
-            zero_miss = 0;
-            delay_ms1(300);
-            continue;
-        }
-        zero_miss = 0;
-
-        /* 只要"任意两个"块各对准一个位置就算对准
-           这里对所有"观测点两两组合 × 位置两两组合"
-           求最大残差最小的那一对，它俩都 <= GRAB_POS_TOL 就通过；否则用这一对的平均
-           位移去挪车。 */
-        float best_worst = 1e9f, best_dx = 0.0f, best_dy = 0.0f;
-        for (uint8_t i = 0; i < seen; ++i) {
-            for (uint8_t j = 0; j < seen; ++j) {
-                if (j == i) {
-                    continue;
-                }
-                for (uint8_t pi = 0; pi < 3; ++pi) {
-                    for (uint8_t pj = 0; pj < 3; ++pj) {
-                        if (pj == pi) {
-                            continue;
-                        }
-                        const float d1 =
-                            dist_xy(px[i], py[i], (float)GRAB_POS_X[pi], (float)GRAB_POS_Y[pi]);
-                        const float d2 =
-                            dist_xy(px[j], py[j], (float)GRAB_POS_X[pj], (float)GRAB_POS_Y[pj]);
-                        const float w = (d1 > d2) ? d1 : d2;
-                        if (w < best_worst) {
-                            best_worst = w;
-                            best_dx =
-                                ((px[i] - (float)GRAB_POS_X[pi]) + (px[j] - (float)GRAB_POS_X[pj]))
-                                * 0.5f;
-                            best_dy =
-                                ((py[i] - (float)GRAB_POS_Y[pi]) + (py[j] - (float)GRAB_POS_Y[pj]))
-                                * 0.5f;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (best_worst <= (float)GRAB_POS_TOL) {
-            return; // 已经有两块各自对准了一个位置，能抓了
-        }
-        if (best_worst >= last_worst - 1.0f) {
-            return; // 挪了也不再变好：到落位抖动的极限了，别在原地蹭
-        }
-        last_worst = best_worst;
-
-        car_move_distance(-best_dx * mmpp, -best_dy * mmpp, 80, 60); // 符号反了去掉负号
-        delay_ms1(800);                                              // 车动完 tracker 要重新判稳
-    }
-}
+/* align_car_to_turntable() 已删：圆盘转 + 视觉 tracker 抖动，车挪完物块还是"静"不下来，
+   越挪越抖；现在车到位不动，只靠 wait_block_position() 等物块转到 p1/p2/p3。 */
 
 char message[] = "Hello, BT - 04 from STM32F407!\r\n";
 /**
@@ -423,7 +310,7 @@ void app_run(void) {
     /* 按任务码顺序抓：等颜色 i 落到 p1/p2/p3 的哪一处，就调那一处的臂姿 */
     // 1.圆台拿走第一个物块
     block_platform_set_slot(0x01);
-    align_car_to_turntable(200.0f); // 先把车对准料盘（内部会先把臂放到识别位）
+    arm_to_recog(200.0f); // 识别位：p1/p2/p3 的像素在这个臂姿下标定
     grab_at_position(wait_block_position((uint8_t)slot_order[0]));
 
     // 2.圆台拿走第二个物块
@@ -582,7 +469,7 @@ void app_run(void) {
 
     // 1.圆台拿走第一个物块
     block_platform_set_slot(0x01);
-    align_car_to_turntable(200.0f); // 第二轮进原料区同样先对准料盘
+    arm_to_recog(200.0f);
     grab_at_position(wait_block_position((uint8_t)slot_order[0]));
 
     // 2.圆台拿走第二个物块
