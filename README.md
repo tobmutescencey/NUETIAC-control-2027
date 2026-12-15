@@ -21,7 +21,7 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 
 ## 独立测试固件（Test/）
 
-不编主流程 `App/app.c` 的 `app_run()`，单独三个固件，互不影响：
+不编主流程 `App/app.c` 的 `app_run()`，单独四个固件，互不影响：
 
 ```bash
 cmake --preset Test
@@ -31,6 +31,8 @@ cmake --build build/Test --target nailong_pick_place_test
 cmake --build build/Test --target flash_pick_place_test  # 夹取动作测试，入口 Test/pick_place_test.c
 cmake --build build/Test --target nailong_ring_place_test
 cmake --build build/Test --target flash_ring_place_test  # 色环对中/放置测试，入口 Test/ring_place_test.c（要视觉）
+cmake --build build/Test --target nailong_start_test
+cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短按测试，入口 Test/start.c
 ```
 
 `nailong_pick_place_test` 链接 `app.c` 里的 `place_ring()` / `pick_ring()` / `turntable_grab()` / `stack_block()`：
@@ -46,6 +48,11 @@ cmake --build build/Test --target flash_ring_place_test  # 色环对中/放置�
 - `place_ring` 自己只在末尾松爪，夹紧要单独 `do_close`（按之前把物块塞进爪里）
 - 车不自己走，手动停在色环区；不跑 `imu_init`，补光灯不亮，跟全程开灯（CCR 300）的差别要留意
 - `g_arm_step` 记当前动作号（1~11，0 = 未开始/一轮结束），调试器可看
+
+`nailong_start_test` 只测 PC9 启动键短按（50~999 ms → 0）/长按（≥1000 ms → 1），松手后才输出，上电已按住那次不计：
+
+- 板子上烧 `flash_start_test`，按一次键后跑 `Test/read_start.sh` 用 DAPLink 读 `g_start_log` 打印累计结果（别按住键时读，读 RAM 会 halt、SysTick 停）
+- `g_start_log.results[16]` 循环存最近 16 条，`magic = 0x53544152`("STAR") 表示固件已初始化
 
 ## 比赛路线
 
