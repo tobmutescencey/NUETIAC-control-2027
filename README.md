@@ -19,6 +19,32 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 - F407ZG，HSE 8 MHz → 168 MHz；Debug `-O0`、Release `-Os`
 - 当前 Debug 镜像体积见编译末尾的 FLASH/RAM 使用量。
 
+## 独立测试固件（Test/）
+
+不编主流程 `App/app.c` 的 `app_run()`，单独两个固件，互不影响：
+
+```bash
+cmake --preset Test
+cmake --build build/Test --target nailong_move_test
+cmake --build build/Test --target flash_test             # 车移动 / 路线测试，入口 Test/test_move.c
+cmake --build build/Test --target nailong_pick_place_test
+cmake --build build/Test --target flash_pick_place_test  # 夹取动作测试，入口 Test/pick_place_test.c
+```
+
+`nailong_pick_place_test` 链接 `app.c` 里的 `place_ring()` / `pick_ring()` / `turntable_grab()` / `stack_block()`：
+
+- 顺序：`turntable_grab(1~3)` → `place_ring(1~3)` → `pick_ring(1~3)` → `stack_block(1~3)`，循环
+- `g_arm_step` 记当前动作号（1~12，0 = 未开始/一轮结束），调试器可看
+- `grab_at_position()` 在 app.c 里是 `turntable_grab()` 的 static 壳，直接调 `turntable_grab`
+
+## 比赛路线
+
+`app_run()` 出发前发 `0x37` 向树莓派 ecbridge 要路线号（1~6，2s 超时或非法按路线 1），
+`route_select()` 取出对应 `MissionRoute`。每条路线固定 8 段：
+`to_qr → to_raw_1 → to_process_1 → to_storage_1 → to_raw_2 → to_process_2 → to_storage_2 → to_home`，
+每段跑完后插对应任务（扫码 / 抓块 / 粗加工 / 暂存 / 码垛），路线数据在 `App/route.c`。
+ecbridge 启动用 `--route N` 指定路线。
+
 ## 目录
 
 | 目录 | 谁生成 | 内容 |
@@ -232,7 +258,7 @@ payload[7..8]  填充，不看
 
 ```bash
 cmake -S . -B build && cmake --build build
-./build/ecbridge --serial /dev/ttyUSB0          # 默认 --camera "USB Camera"、--qrcam "nozzle"
+./build/ecbridge --serial /dev/ttyUSB0 --route 1   # 默认 --camera "USB Camera"、--qrcam "nozzle"；--route N 指定比赛路线 1~6
 ```
 
 职责就一个：读一个字节 opcode，决定去哪个相机、查缓存还是跑检测，然后回 11 字节帧。
@@ -243,6 +269,7 @@ cmake -S . -B build && cmake --build build
 | `0x41..0x46` | NUETIAC + tracker | 坐标帧，第 9 字节回颜色号；没停稳回 `000000000` |
 | `0x51..0x53` | position + digitdet | 坐标帧，第 9 字节回环号 |
 | `0x35/0x36/0x62/0x63` | 不干活 | `FF "987654321" FE` |
+| `0x37` | 不干活，回 `--route N` 的路线号 | `FF "N00000000" FE` |
 | `0x72` | 清缓存、清跟踪 | `FF "987654321" FE` |
 
 颜色编号有两套：**任务码口径** 1红 2黄 3蓝 4绿 5黑 6浅蓝（本固件用这套）；
