@@ -17,16 +17,11 @@
 #include "wit_c_sdk.h"
 #include <math.h>
 
-/* 色环定标的画面原点与像素当量。
-   注释符号约定：x 变小 = 物块在车体右侧（从外侧往内看）；y 变大 = 物块往地图内侧。
-   原点接近各画面的几何中心（1920×1080 → 960,540；640×480 → 320,240），差值几像素是标定残差。
-   换相机 / 换安装高度 / 换分辨率都必须重标这两组数。 */
-#define RING_CENTER_X   955.0f     /* 精定标 1920×1080 画面原点（像素） */
-#define RING_CENTER_Y   519.0f
-#define RING_PX_TO_MM   0.29239766f
-#define COARSE_CENTER_X 316.0f     /* 粗定标 640×480 画面原点 */
-#define COARSE_CENTER_Y 238.0f
-#define COARSE_PX_TO_MM 1.1805555f
+/* 色环定标：标定投放点像素与像素当量（下视相机统一 1280×960）*/
+#define RING_CENTER_X  632.0f
+#define RING_CENTER_Y  476.0f
+#define RING_PX_TO_MM  0.5902778f
+#define RING_ALIGN_TOL 5.0f        /* 对中容差(mm)：|direct_x|、|direct_y| 都进这个范围才算对好 */
 
 int acc[4];
 float direct_x         = 0;
@@ -39,7 +34,7 @@ int slot_order[6];                 // 存储颜色信息
 float angle = 0;
 
 void solve_block_offset(uint8_t task_choose, float distance, uint8_t color);
-void solve_ring_offset(uint8_t res_choice);
+void solve_ring_offset(void);
 uint8_t ring_of_color(uint8_t color);
 
 void place_ring(uint8_t ring_no);  // 色环位置放置物块
@@ -143,6 +138,8 @@ static uint8_t nearest_position_any(uint8_t color) {
  * @retval   位置号 1/2/3
  */
 static uint8_t wait_block_position(uint8_t color) {
+    // const uint8_t t0 = HAL_GetTick(); // 队友分支 4170bee 改成 uint8 会截断低 8 位，
+    // HAL_GetTick() - t0 一进来就 > 8000，8s 兜底立刻触发、跳过容差乱抓；保留 uint32
     const uint32_t t0 = HAL_GetTick();
     while (1) {
         const uint8_t pos = block_position(color);
@@ -192,8 +189,24 @@ static void arm_to_recog(float tt) {
     move_all(60.0f, 1000, 200, 0, 2000, 200, tt, 13);
 }
 
-/* align_car_to_turntable() 已删：圆盘转 + 视觉 tracker 抖动，车挪完物块还是"静"不下来，
-   越挪越抖；现在车到位不动，只靠 wait_block_position() 等物块转到 p1/p2/p3。 */
+/* 把 2 号环对到标定投放点。*/
+void align_ring2_to_drop(void) {
+    const uint32_t t0 = HAL_GetTick();
+    for (uint8_t iter = 0; iter < 12 && HAL_GetTick() - t0 < 20000u; ++iter) {
+        wait_vision_reply(0x52, 10000);   // 固定查 2 号环，不随目标环号变
+        solve_ring_offset();
+        if (Serial_RxPacket[8] == 0x30) { // 没看到：左右交替探 15mm
+            car_move_distance((iter % 2) ? -15.0f : 15.0f, 0, 80, 60);
+            delay_ms1(300);
+            continue;
+        }
+        if (fabsf(direct_x) <= RING_ALIGN_TOL && fabsf(direct_y) <= RING_ALIGN_TOL) {
+            return;
+        }
+        car_move_distance(direct_x, direct_y, 130, 100);
+        delay_ms1(300);
+    }
+}
 
 char message[] = "Hello, BT - 04 from STM32F407!\r\n";
 /**
@@ -293,11 +306,13 @@ void app_run(void) {
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //********************第二部分，识别物块颜色，按照指定的顺序搬运**************************//
+
+    route_run(&rt->to_raw_1);
+
     // 复位到识别的位置
     move_all1(-120.0f, 1000, 200, 0, 2000, 200, 200, 13);
     gripper_open();
 
-    route_run(&rt->to_raw_1);
     move_all1(40.0f, 1000, 200, 0, 2000, 200, 200, 13);
     // 先问"要抓的第一个颜色在哪"：opcode = 0x40 + 颜色号
     Serial_GetRxFlag();
@@ -335,28 +350,7 @@ void app_run(void) {
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //*************************第三部分，色环位置拿并放置**********************//
-    while (1) {
-        wait_vision_reply((uint8_t)(0x50 + task[3]), 10000); // 靶号来自组2
-        solve_ring_offset(0x01);
-        car_move_distance(direct_x, direct_y, 18, 15);
-        if (Serial_RxPacket[8] != 0x30) {
-            break;
-        }
-        // 如果返回了没看到的信息，那就微微调整一下，再重复给树莓派发送
-        // 反之如果返回了看到的信息（也即第九位并非0x34）,则可以退出该程序
-    }
-    // PID_move(0, 0, 0, 1000, -180.0f, 4); // 暂时按照没有角度矫正的思路调试
-    // 精细定标
-    {
-        wait_vision_reply((uint8_t)(0x50 + task[3]), 10000); // 精定标：同一个靶再问一次
-        solve_ring_offset(0x02);
-        if (Serial_RxPacket[8] == 0x30) {
-            car_move_distance(0, 0, 70, 50);                 // 如果没有看到颜色，那就不移动
-        } else {
-            car_move_distance(direct_x, direct_y, 130,
-                              100);                          // 如果看到颜色，那就按照正常的方式移动
-        }
-    } // 至此第二次定标完成
+    align_ring2_to_drop(); // 2 号环对到标定投放点；放几号环由 place_ring 的圆台角去够
 
     // 物块平台抓物块
     move_all(-60.0f, 1000, 200, 52, 1000, 200, 66, 13);
@@ -398,28 +392,7 @@ void app_run(void) {
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //*************************第四部分，色环位置放置**********************//
-    while (1) {
-        wait_vision_reply((uint8_t)(0x50 + task[3]), 10000); // 靶号来自组2
-        solve_ring_offset(0x01);
-        car_move_distance(direct_x, direct_y, 180, 150);
-        if (Serial_RxPacket[8] != 0x30) {
-            break;
-        }
-        // 如果返回了没看到的信息，那就微微调整一下，再重复给树莓派发送
-        // 反之如果返回了看到的信息（也即第九位并非0x34）,则可以退出该程序
-    }
-    // PID_move(0, 0, 0, 1000, 90.0f, 4);
-    // 精细定标
-    {
-        wait_vision_reply((uint8_t)(0x50 + task[3]), 10000); // 精定标：同一个靶再问一次
-        solve_ring_offset(0x02);
-        if (Serial_RxPacket[8] == 0x30) {
-            car_move_distance(0, 0, 70, 50);                 // 如果没有看到颜色，那就不移动
-        } else {
-            car_move_distance(direct_x, direct_y, 130,
-                              100);                          // 如果看到颜色，那就按照正常的方式移动
-        }
-    } // 至此第二次定标完成
+    align_ring2_to_drop(); // 2 号环对到标定投放点
 
     // 物块平台抓物块
     move_all(-60.0f, 1000, 200, 52, 1000, 200, 66, 13);
@@ -494,28 +467,8 @@ void app_run(void) {
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //*************************第三部分，色环位置拿并放置**********************//
-    while (1) {
-        wait_vision_reply((uint8_t)(0x50 + task[9]), 20000); // 组4 靶号
-        solve_ring_offset(0x01);
-        car_move_distance(direct_x, direct_y, 180, 150);
-        if (Serial_RxPacket[8] != 0x30) {
-            break;
-        }
-        // 如果返回了没看到的信息，那就微微调整一下，再重复给树莓派发送
-        // 反之如果返回了看到的信息（也即第九位并非0x34）,则可以退出该程序
-    }
-    // PID_move(0, 0, 0, 1000, -180.0f, 4);
-    // 精细定标
-    {
-        wait_vision_reply((uint8_t)(0x50 + task[9]), 20000); // 精定标
-        solve_ring_offset(0x02);
-        if (Serial_RxPacket[8] == 0x30) {
-            car_move_distance(0, 0, 70, 50);                 // 如果没有看到颜色，那就不移动
-        } else {
-            car_move_distance(direct_x, direct_y, 130,
-                              100);                          // 如果看到颜色，那就按照正常的方式移动
-        }
-    } // 至此第二次定标完成
+    align_ring2_to_drop(); // 组4 的靶号也由 place_ring 的圆台角去够，车只对 2 号环
+
     // 物块平台抓物块
     move_all(-55.0f, 1000, 200, 52, 1000, 200, 66, 13);
     gripper_close();
@@ -609,7 +562,7 @@ void app_run(void) {
  * @retval   无
  */
 void place_ring1(void) {
-    move_all(-60.0f, 1000, 200, 25, 1000, 200, 66, 13);
+    move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
     move_all(-120.0f, 1000, 200, 25, 1000, 200, 236.0f, 13);
     move_all(3.0f + 3.0f, 1000, 200, 25, 1000, 200, 236.0f, 13);
     move_all(3.0f + 3.0f, 1000, 200, 135, 1000, 200, 236.0f, 13);
@@ -622,7 +575,7 @@ void place_ring1(void) {
  * @retval   无
  */
 void place_ring2(void) {
-    move_all(-60.0f, 1000, 200, 25, 1000, 200, 66, 13);
+    move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
     move_all(-20.0f, 1000, 200, 25, 1000, 200, 200, 13);
     move_all(-40.0f, 1000, 200, 25, 1000, 200, 200, 13);
     move_all(-40.0f, 1000, 200, 135, 1000, 200, 200, 13);
@@ -634,7 +587,7 @@ void place_ring2(void) {
  * @retval   无
  */
 void place_ring3(void) {
-    move_all(-60.0f, 1000, 200, 25, 1000, 200, 66, 13);
+    move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
     move_all(3.0f + 0.8f, 1000, 200, 25, 1000, 200, 164.0f - 1.4f, 13);
     move_all(3.0f + 0.8f, 1000, 200, 135, 1000, 200, 164.0f - 1.4f, 13);
     gripper_open();
@@ -662,21 +615,21 @@ void place_ring(uint8_t ring_no) {
  */
 void stack_block(uint8_t task) {
     if (task == 0x01) {
-        move_all(-60.0f, 1000, 200, 25, 1000, 200, 66, 13);
+        move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
         move_all(-60.0f, 1000, 200, 25, 1000, 200, 164, 13);
-        move_all(3.0f + 0.8f, 1000, 200, 64, 1000, 200, 164, 13);
+        move_all(3.0f + 0.8f, 1000, 200, 70, 1000, 200, 164, 13);
         gripper_open();
     } else if (task == 0x02) {
-        move_all(-60.0f, 1000, 200, 25, 1000, 200, 66, 13);
+        move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
         move_all(-100.0f, 1000, 200, 25, 1000, 200, 200, 13);
         move_all(-120.0f, 1000, 200, 25, 1000, 200, 200, 13);
-        move_all(-44.0f, 1000, 200, 64, 1000, 200, 200, 13);
+        move_all(-44.0f, 1000, 200, 70, 1000, 200, 200, 13);
         gripper_open();
     } else if (task == 0x03) {
-        move_all(-60.0f, 1000, 200, 25, 1000, 200, 66, 13);
+        move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
         move_all(-100.0f, 1000, 200, 25, 1000, 200, 236, 13);
         move_all(-120.0f, 1000, 200, 25, 1000, 200, 236, 13);
-        move_all(3.0f + 3.0f, 1000, 200, 64, 1000, 200, 236, 13);
+        move_all(3.0f + 3.0f, 1000, 200, 70, 1000, 200, 236, 13);
         gripper_open();
     }
 }
@@ -690,9 +643,10 @@ void pick_ring1(void) {
     move_all(3.0f, 1000, 200, 135, 1000, 200, 236, 13);
     gripper_close();
     move_all(-120.0f, 1000, 200, 25, 1000, 220, 236, 13);
-    move_all(-120.0f, 1000, 200, 25, 1000, 220, 90, 13);
-    move_all(-65.0f, 1000, 200, 25, 1000, 220, 66, 13);
-    move_all(-65.0f, 1000, 200, 52, 1000, 220, 66, 13);
+    move_all(-120.0f, 1000, 200, 25, 1000, 220, 100, 13);
+    
+    move_all(-65.0f, 1000, 200, 25, 1000, 220, 69, 13);
+    move_all(-65.0f, 1000, 200, 46, 1000, 220, 69, 13);
     gripper_open();
 }
 
@@ -706,9 +660,10 @@ void pick_ring2(void) {
     move_all(-40.0f, 1000, 200, 135, 1000, 200, 200, 13);
     gripper_close();
     move_all(-120.0f, 1000, 200, 50, 1000, 220, 200, 13);
-    move_all(-120.0f, 1000, 200, 25, 1000, 220, 90, 13);
-    move_all(-65.0f, 1000, 200, 25, 1000, 220, 66, 13);
-    move_all(-65.0f, 1000, 200, 52, 1000, 220, 66, 13);
+    move_all(-120.0f, 1000, 200, 25, 1000, 220, 100, 13);
+    
+    move_all(-65.0f, 1000, 200, 25, 1000, 220, 69, 13);
+    move_all(-65.0f, 1000, 200, 46, 1000, 220, 69, 13);
     gripper_open();
 }
 
@@ -721,9 +676,10 @@ void pick_ring3(void) {
     move_all(3.0f, 1000, 200, 135, 1000, 200, 164, 13);
     gripper_close();
     move_all(-120.0f, 1000, 200, 25, 1000, 220, 164, 13);
-    move_all(-120.0f, 1000, 200, 25, 1000, 220, 90, 13);
-    move_all(-65.0f, 1000, 200, 25, 1000, 220, 66, 13);
-    move_all(-65.0f, 1000, 200, 52, 1000, 220, 66, 13);
+    move_all(-120.0f, 1000, 200, 25, 1000, 220, 100, 13);
+   
+    move_all(-65.0f, 1000, 200, 25, 1000, 220, 69, 13);
+    move_all(-65.0f, 1000, 200, 46, 1000, 220, 69, 13);
     gripper_open();
 }
 
@@ -752,22 +708,23 @@ void turntable_grab(uint8_t task) {
         gripper_open();
         move_all(-100.0f, 1000, 220, 70, 2000, 220, 200, 13);
         gripper_close();
-        move_all(-60.0f, 1000, 200, 30, 2000, 220, 66, 13);
-        move_all(-65.0f, 1000, 200, 52, 2000, 220, 66, 13);
+        move_all(-60.0f, 1000, 200, 15, 2000, 220, 69, 13);
+        move_all(-65.0f, 1000, 200, 46, 2000, 220, 69, 13);
         gripper_open();
     } else if (task == 0x02) {
         gripper_open();
         move_all(60.0f, 1000, 200, 0, 2000, 220, 180, 13);
         move_all(60.0f, 1000, 200, 70, 2000, 220, 180, 13);
         gripper_close();
-        move_all(40.0f, 1000, 200, 15, 2000, 220, 180, 13);
-        move_all(-60.0f, 1000, 200, 52, 2000, 220, 66, 13);
+        move_all(-60.0f, 1000, 200, 15, 2000, 220, 180, 13);
+        move_all(-60.0f, 1000, 200, 46, 2000, 220, 69, 13);
         gripper_open();
     } else if (task == 0x03) {
         gripper_open();
         move_all(63.0f, 1000, 200, 70, 2000, 220, 220, 13);
         gripper_close();
-        move_all(-60.0f, 1000, 200, 52, 2000, 220, 66, 13);
+        move_all(-60.0f, 1000, 200, 15, 2000, 220, 69, 13);
+        move_all(-60.0f, 1000, 200, 46, 2000, 220, 69, 13);
         gripper_open();
     }
 }
@@ -829,43 +786,20 @@ void solve_block_offset(uint8_t task_choose, float distance, uint8_t color) {
     }
 }
 
-// 与任务码相关联，定位色环位置
-// res_choice
-// res_choice == 0x01 则为小分辨率
-// res_choice == 0x02 则为大分辨率
-// task_num
-// 选择移动到对应颜色的位置 为零表示与颜色无关
-/* 色环靶：视觉给第 k 号环的圆心（像素），减去相机画面原点、乘像素当量，得到车要走的位移。
-   环本身只有黑色，'第几号环' 靠环内数字（digitdet）识别，所以这里不再按颜色区分原点、
-   也不再按固定间距外推——去年那套已废弃。 */
+/* 色环靶：视觉给第 k 号环的圆心（1280×960 整帧像素），减标定投放点、乘像素当量，
+   得到车要走的位移。环没有颜色，'第几号环' 靠环内数字（digitdet）识别。 */
 /**
- * @brief    由回帧里的环心像素算出车要走的位移
- * @param    res_choice ：0x01 = 粗定标(640×480)，0x02 = 精定标(1920×1080)
+ * @brief    由回帧里的环心像素算出车要走的位移（统一 1280×960 一套常量）
  * @retval   无（结果写全局 direct_x / direct_y）
  */
-void solve_ring_offset(uint8_t res_choice) {
+void solve_ring_offset(void) {
     x_origin = (Serial_RxPacket[0] - 0x30) * 1000 + (Serial_RxPacket[1] - 0x30) * 100
              + (Serial_RxPacket[2] - 0x30) * 10 + (Serial_RxPacket[3] - 0x30);
     y_origin = (Serial_RxPacket[4] - 0x30) * 1000 + (Serial_RxPacket[5] - 0x30) * 100
              + (Serial_RxPacket[6] - 0x30) * 10 + (Serial_RxPacket[7] - 0x30);
 
-    float cx, cy, px_to_mm;
-    if (res_choice == 0x01) {         /* 粗定标：640×480 画面 */
-        cx       = COARSE_CENTER_X;
-        cy       = COARSE_CENTER_Y;
-        px_to_mm = COARSE_PX_TO_MM;
-    } else {                          /* 精定标：1920×1080 画面 */
-        cx       = RING_CENTER_X;
-        cy       = RING_CENTER_Y;
-        px_to_mm = RING_PX_TO_MM;
-    }
-    direct_x = (x_origin - cx) * px_to_mm;
-    direct_y = (y_origin - cy) * px_to_mm;
-
-    if (Serial_RxPacket[8] == 0x30) { /* '0' = 没看到：原地微调一下再问 */
-        direct_y = 3;
-        direct_x = -3;
-    }
+    direct_x = (x_origin - RING_CENTER_X) * RING_PX_TO_MM;
+    direct_y = (y_origin - RING_CENTER_Y) * RING_PX_TO_MM;
 }
 
 /* 组1 给颜色顺序、组2 给环号：按颜色反查它第一轮被放到了几号环（后两轮取物块用） */
