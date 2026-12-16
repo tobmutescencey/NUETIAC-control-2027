@@ -16,7 +16,7 @@
 void place_ring(uint8_t ring_no);
 void pick_ring(uint8_t ring_no);
 void stack_block(uint8_t task);
-void turntable_grab(uint8_t task);
+void turntable_grab(void);
 
 volatile uint32_t g_arm_step;
 
@@ -82,10 +82,13 @@ typedef struct {
     uint8_t arg;
 } ArmAction;
 
+static void do_grab(uint8_t arg) {
+    (void)arg;
+    turntable_grab();
+}
+
 static const ArmAction ACTIONS[] = {
-    {turntable_grab, 0x01},
-    {turntable_grab, 0x02},
-    {turntable_grab, 0x03},
+    {  do_grab, 0x01},
     {    place_ring, 0x01},
     {    place_ring, 0x02},
     {    place_ring, 0x03},

@@ -21,7 +21,7 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 
 ## 独立测试固件（Test/）
 
-不编主流程 `App/app.c` 的 `app_run()`，单独四个固件，互不影响：
+不编主流程 `App/app.c` 的 `app_run()`，单独五个固件，互不影响：
 
 ```bash
 cmake --preset Test
@@ -31,14 +31,16 @@ cmake --build build/Test --target nailong_pick_place_test
 cmake --build build/Test --target flash_pick_place_test  # 夹取动作测试，入口 Test/pick_place_test.c
 cmake --build build/Test --target nailong_ring_place_test
 cmake --build build/Test --target flash_ring_place_test  # 色环对中/放置测试，入口 Test/ring_place_test.c（要视觉）
+cmake --build build/Test --target nailong_grab_recognize_test
+cmake --build build/Test --target flash_grab_recognize_test  # 圆盘识别位微调+抓取测试，入口 Test/grab_recognize_test.c（要视觉）
 cmake --build build/Test --target nailong_start_test
 cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短按测试，入口 Test/start.c
 ```
 
 `nailong_pick_place_test` 链接 `app.c` 里的 `place_ring()` / `pick_ring()` / `turntable_grab()` / `stack_block()`：
 
-- 顺序：`turntable_grab(1~3)` → `place_ring(1~3)` → `pick_ring(1~3)` → `stack_block(1~3)`，循环
-- `g_arm_step` 记当前动作号（1~12，0 = 未开始/一轮结束），调试器可看
+- 顺序：`turntable_grab()` → `place_ring(1~3)` → `pick_ring(1~3)` → `stack_block(1~3)`，循环
+- `g_arm_step` 记当前动作号（1~10，0 = 未开始/一轮结束），调试器可看
 - `grab_at_position()` 在 app.c 里是 `turntable_grab()` 的 static 壳，直接调 `turntable_grab`
 
 `nailong_ring_place_test` 链接 `app.c` 里的 `align_ring2_to_drop()` / `place_ring()` / `pick_ring()`，要 ecbridge 在跑（下视相机 1280×960，UART1/9600）：
@@ -48,6 +50,13 @@ cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短�
 - `place_ring` 自己只在末尾松爪，夹紧要单独 `do_close`（按之前把物块塞进爪里）
 - 车不自己走，手动停在色环区；不跑 `imu_init`，补光灯不亮，跟全程开灯（CCR 300）的差别要留意
 - `g_arm_step` 记当前动作号（1~11，0 = 未开始/一轮结束），调试器可看
+
+`nailong_grab_recognize_test` 链接 `app.c` 里的 `turntable_grab()`，要 ecbridge 在跑（下视相机，UART1/9600，视图坐标 640×480）：
+
+- 顶部 `GRAB_COLOR_1/2/3` + `GRAB_ORDER[]` 定要抓的颜色号和顺序（颜色号 1红 2黄 3蓝 4绿 5黑 6浅蓝）
+- 每只的流程：摆臂到识别位（`arm_to_recog(200)`）→ 反复发 `0x40+颜色` 等停稳 → 车微调到该物块落在视野中心 `(320,240)`（`0.461mm/px`、0.8 阻尼、±45mm 限幅、12px 容差）→ `turntable_grab()` 固定臂姿抓
+- 按键：1=摆臂到识别位+开灯，2=抓当前这只（抓完序号 +1），3=从头按 `GRAB_ORDER` 抓完全部
+- 结果读 `g_align_log`（8 个字）：`magic / state(0没看到 1到中心 2挪了车) / color / idx / x×10 / y×10 / errx×10(mm) / erry×10(mm)`
 
 `nailong_start_test` 只测 PC9 启动键短按（50~999 ms → 0）/长按（≥1000 ms → 1），松手后才输出，上电已按住那次不计：
 
@@ -177,10 +186,10 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 |---|---|---|
 | `turntable_set_angle(float target, float time)` | 目标角(度) / 插值时长(ms) | 内部先 `-7.9` 补偿，`<25.8°` 一律夹到 25.8。**不阻塞**，靠 `move_all` 的 delay 兜 |
 | `gripper_set_angle(float target_abs, float time)` | 目标角(度) / 插值时长(ms) | 内部先 `-1.0` 补偿。**阻塞**，等 `moving_flag` 清零再返回 |
-| `gripper_open(void)` | — | `gripper_set_angle(60, 300)` |
-| `gripper_close(void)` | — | `gripper_set_angle(8, 1300)`（2026-12-03 由 5 改成 8）。角度再往小调会顶住，别调 |
+| `gripper_open(void)` | — | `gripper_set_angle(45, 300)` |
+| `gripper_close(void)` | — | `gripper_set_angle(0, 1300)`。角度再往小调会顶住，别调 |
 | `block_platform_set_angle(float target_abs, float time)` | 目标角(度) / 插值时长(ms) | 270° 舵机，无补偿，不阻塞 |
-| `block_platform_set_slot(int pos)` | 1/2/3 | 三个料位：`28.0°` / `147.0°` / `264.0°`（= 28 + 119、再 + 117），时长固定 300ms。2026-12-03 由 20/139/256 整体 +8° |
+| `block_platform_set_slot(int pos)` | 1/2/3 | 三个料位：`34.0°` / `153.0°` / `270.0°`（= 34 + 119、再 + 117），时长固定 300ms |
 
 角度是绝对角，插值走五次平滑曲线（`6t⁵-15t⁴+10t³`），20 ms 一步。
 舵机上电初值在 `PWM.c` 第 18~20 行：圆台 60.84°、夹爪 2.7°、平台 20.0°。
@@ -191,7 +200,7 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 
 | 函数 | 参数 | 行为 |
 |---|---|---|
-| `turntable_grab(uint8_t task)` | 位置号 1/2/3 | 每个位置一整套动作：张爪 →（p2/p3 先抬到预备位）→ 下探 → 夹 → 抬起搬走 → 松爪。p1 不需要预备位 |
+| `turntable_grab(void)` | — | 圆盘抓取固定臂姿一整套：张爪 → 下探夹 → 抬走 → 松爪 |
 | `place_ring(uint8_t ring_no)` | 靶号 1~3 | 分派到 `place_ring1/2/3`，把夹着的块放到对应色环 |
 | `pick_ring(uint8_t ring_no)` | 靶号 1~3 | 分派到 `pick_ring1/2/3`，从色环把块拿起来放到物块平台 |
 | `stack_block(uint8_t task)` | 靶号 1~3 | 码垛，叠到那一摞上面（当前规则不用） |
@@ -202,19 +211,14 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 | `solve_block_offset(uint8_t task_choose, float distance, uint8_t color)` | 0x01 转盘 / 0x02 码垛；块高 mm；颜色 | 由回帧像素算车要走的位移，写全局 `direct_x` / `direct_y` |
 | `solve_ring_offset(void)` | — | 由环心像素（1280×960）算位移，写 `direct_x` / `direct_y`；没看到（第 9 位 `'0'`）由调用方判 |
 | `align_ring2_to_drop(void)` | — | 固定发 `0x52` 问 2 号环，反复挪车直到 `\|direct_x\|`、`\|direct_y\|` ≤ `RING_ALIGN_TOL`(5mm)；没看到左右交替探 15mm；最多 12 次 / 20s |
+| `align_block_to_center(uint8_t color)` | 颜色号 1~6 | 反复发 `0x40+color` 等物块停稳，挪车把块心对到视野中心 `(320,240)`；`0.461mm/px`、0.8 阻尼、±45mm 限幅、12px 容差，进容差返回 |
 | `ring_of_color(uint8_t color)` | 颜色号 1~6 | 反查它第一轮被放到几号环，返回靶号 1~3 |
 
-圆台抓取只有一个入口：`grab_at_position(pos)` → `turntable_grab(pos)`。
-2026-12-03 把原来的 `turntable_pick`（p1 抓取）和 `turntable_align`（p2/p3 预备位）并进了
-`turntable_grab`，预备位现在是 p2/p3 分支的第一句 `move_all(..., 0, ..., 180/220)`。
-预备位和下探这两句都是完整 `move_all`，会把推杆/升降/圆台三个目标全发一遍 ——
-第二句的圆台角必须和第一句相同，不同的话云台会先转到第一个角再转到第二个角。
-
-抓取位标定表在 `app.c` 第 54~55 行：`GRAB_POS_X/Y = {290,124,470} / {60,400,325}`，
-容差 `GRAB_POS_TOL`（35 px）。只做“块心落在哪个位置窗口”的判定，
-原来的车微调 `align_car_to_turntable()` 已删（圆盘转 + tracker 抖动越挪越抖），
-现在车不动，只靠 `wait_block_position()` 等物块转到 p1/p2/p3。
-微调算法待完善（2026.12.15）
+圆盘抓取的入口：`align_block_to_center(color)` → `grab_at_position()` → `turntable_grab()`（无参，固定臂姿）。
+抓取前不再判定 p1/p2/p3（`GRAB_POS_X/Y`、`wait_block_position`、`block_position` 已删），
+车把目标颜色物块拉到视野中心后直接按固定臂姿抓。微调只修平移、不转向。
+`align_block_to_center` 的常量在 `app.c` 顶部：`GRAB_VIEW_CX/CY = 320/240`、`GRAB_PX_TO_MM = 0.461`、
+`GRAB_ALIGN_TOL_PX = 12`、`GRAB_STEP_GAIN = 0.8`、`GRAB_STEP_MAX_MM = 45`、`GRAB_ALIGN_SIGN_X/Y`（方向不对改符号）。
 
 色环定标在 `app.c` 顶部：统一 1280×960，`RING_CENTER_X/Y = 632 / 476`、
 `RING_PX_TO_MM = 0.5902778`（由原 640×480 的 316/238、1.1805555 换算），对中容差 `RING_ALIGN_TOL = 5mm`。
@@ -266,7 +270,7 @@ payload[7..8]  填充，不看
 `app_run()` 只取 `[0][1][2]` 和 `[4][5][6]`，第 3 位必须是 1 个字符，否则错位。
 
 帧长固定 11 字节，9600 下约 11.5 ms；所以问询之间至少留 20 ms 以上，
-`wait_block_position()` 里用 120 ms（视觉 25 ms 一帧，问太密没意义）。
+`align_block_to_center()` 里用 120 ms（视觉 25 ms 一帧，问太密没意义）。
 
 ### 收发实现
 
