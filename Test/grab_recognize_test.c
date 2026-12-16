@@ -30,6 +30,8 @@ static const uint8_t GRAB_ORDER[] = {GRAB_COLOR_1, GRAB_COLOR_2, GRAB_COLOR_3};
 #define GRAB_COUNT ((int)(sizeof(GRAB_ORDER) / sizeof(GRAB_ORDER[0])))
 
 void turntable_grab(void); /* app.c */
+extern float adjust_dx, adjust_dy; /* app.c：微调累计位移(mm) */
+void adjust_return(void);          /* app.c：反向走回去并清零 */
 
 CAN_HandleTypeDef hcan1;
 
@@ -166,6 +168,8 @@ static uint8_t align_round(uint8_t color) {
     const float sx = clampf(ex * GRAB_STEP_GAIN, -GRAB_STEP_MAX_MM, GRAB_STEP_MAX_MM);
     const float sy = clampf(ey * GRAB_STEP_GAIN, -GRAB_STEP_MAX_MM, GRAB_STEP_MAX_MM);
     car_move_distance(sx, sy, 130, 100); /* 速度/加速度同 align_ring2_to_drop */
+    adjust_dx += sx;                     /* 记进 app.c 的微调累计，抓完 adjust_return 补回 */
+    adjust_dy += sy;
     delay_ms1(350);
     g_align_log.state = 2;
     return 2;
@@ -212,6 +216,7 @@ static void do_grab_one(uint8_t arg) {
     g_align_log.color = cur_color();
     g_align_log.idx   = g_grab_idx;
     turntable_grab();
+    adjust_return(); /* 微调累计位移反向补回，车回到抓这只之前的位置 */
     g_grab_idx = (uint8_t)((g_grab_idx + 1) % (uint8_t)GRAB_COUNT);
 }
 

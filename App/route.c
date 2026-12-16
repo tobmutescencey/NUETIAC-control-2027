@@ -20,6 +20,10 @@ static float wrap180(float a) {
 
 static float pulses_per_deg = 35.45f;
 
+/* 转向：大行程转速和加速度。原先 vel=200 / acc=180 起停太急，车会拧一下再停不稳 */
+#define SPIN_VEL_FAST 150U
+#define SPIN_ACC      100U
+
 static void wait_still(uint32_t timeout_ms) {
     const uint32_t t0 = HAL_GetTick();
     uint8_t moved     = 0;
@@ -88,10 +92,10 @@ float car_spin(float angle_deg) {
         if (clk > 40000u) {
             clk = 40000u;
         }
-        const uint16_t vel = (clk > 400u) ? 200u : 60u;
+        const uint16_t vel = (clk > 400u) ? SPIN_VEL_FAST : 60u;
 
         const float before = fAngle[2];
-        turn_pulses(clk, (e > 0.0f) ? 1u : 0u, vel, 180);
+        turn_pulses(clk, (e > 0.0f) ? 1u : 0u, vel, SPIN_ACC);
         wait_still(2500u);
         imu_scan(fAcc, fGyro, fAngle);
 

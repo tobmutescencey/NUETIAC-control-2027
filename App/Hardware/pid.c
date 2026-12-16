@@ -8,6 +8,10 @@
 #define pi                 3.1415926 / 180
 #define PID_PERIOD_MS      50U
 #define IMU_YAW_TIMEOUT_MS 250U
+/* 平移软启停斜坡(ms)：起停太急调小(或 0 关)，停稳/飘不够调大 */
+#define PID_RAMP_MS 600U
+static uint32_t ramp_up_ms   = 0;       /* 当前平移段起/停斜坡时长，0 = 无斜坡 */
+static uint32_t ramp_down_ms = 0;
 
 float feedbackValue     = 0;            // 这里获取到被控对象的反馈值
 float feedbackValue_pre = 0;
@@ -156,7 +160,20 @@ uint8_t PID_move(int v_x, int v_y, int w, uint32_t time, float target, int pid_c
         mypid.ki = 0.07;
         mypid.kd = 0.4;
     }
-    PID_DIL(v_x, v_y, w, time, wrap_angle(target));
+    /* 斜坡让头尾平均只走一半速度，把 delay_time 补 (ru+rd)/2，等效积分仍等于 time */
+    uint32_t ru = PID_RAMP_MS;
+    uint32_t rd = PID_RAMP_MS;
+    /* 短行程：斜坡取整个名义时长（变成一整段 smoothstep 的三角速度曲线，峰速只在中间到）。
+       原来按 time/2 砍（100mm 一段 ~197ms 只剩 ~100ms 斜坡，50ms 一拍第一拍就半速），
+       短距离还是急。 */
+    if (ru > time) {
+        ru = time;
+        rd = time;
+    }
+    ramp_up_ms   = ru;
+    ramp_down_ms = rd;
+    // PID_DIL(v_x, v_y, w, time, wrap_angle(target)); /* 旧：不补斜坡时间 */
+    PID_DIL(v_x, v_y, w, time + (ru + rd) / 2U, wrap_angle(target));
     PID_StartTimer();
     while (flag == 0) {};
     flag = 0;
@@ -180,6 +197,8 @@ void PID_move1(int v_x, int v_y, int w, uint32_t time, int target, int pid_choos
         mypid.ki = 0.001;
         mypid.kd = 2.5;
     }
+    ramp_up_ms   = 0;    /* PID_move1 不用斜坡 */
+    ramp_down_ms = 0;
     PID_DIL(v_x, v_y, w, time, wrap_angle(target));
     PID_StartTimer();
     PID_CheckImuFault();
@@ -201,7 +220,24 @@ void PID_PeriodElapsed(void) {
             same_time++;
         }
         feedbackValue_pre = fAngle[2];
-        car_move(vx, vy, omiga + (int)mypid.output);
+        /* 这里只在头尾按斜坡缩放
+           平移 vx/vy，w 航向修正不打折。
+           斜坡用 smoothstep（u²(3-2u)），头尾斜率为 0，线性斜坡那种“一上来就有
+           加速度”的顿挫没了；坡度积分仍是 1/2，补时间公式不变。*/
+        float sf = 1.0f;
+        if (ramp_up_ms && real_time < ramp_up_ms) {
+            const float u = (float)(real_time + PID_PERIOD_MS) / (float)ramp_up_ms;
+            sf            = u * u * (3.0f - 2.0f * u);
+        }
+        if (ramp_down_ms && (delay_time - real_time) < ramp_down_ms) {
+            const float u  = (float)(delay_time - real_time) / (float)ramp_down_ms;
+            const float sd = u * u * (3.0f - 2.0f * u);
+            if (sd < sf)
+                sf = sd;
+        }
+        if (sf > 1.0f)
+            sf = 1.0f;
+        car_move((int)((float)vx * sf), (int)((float)vy * sf), omiga + (int)mypid.output);
         flag = 0;
     } else {
         PID_Stop();

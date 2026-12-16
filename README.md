@@ -48,23 +48,24 @@ cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短�
 `nailong_ring_place_test` 链接 `app.c` 里的 `align_ring2_to_drop()` / `place_ring()` / `pick_ring()`，要 ecbridge 在跑（下视相机 1280×960，UART1/9600）：
 
 - 上电先 `do_pose()`：`move_all1(-120, 1000, 200, 0, 1000, 200, 200, 13)` + `gripper_open()` + 等 800ms，同 app.c 进色环区前的摆臂位（相机装在爪子上，不摆这个姿态看不到环），摆完等车稳
-- 每按一次开关一步：`do_align()`（只对中，固定发 `0x52` 问 2 号环，不动臂）→ `do_close` + `place_ring(1)` → `do_close` + `place_ring(2)` → `do_close` + `place_ring(3)` → `pick_ring(1~3)` → `do_pose` 回识别位，循环
+- 每按一次开关一步：`do_align()`（只对中，固定发 `0x52` 问 2 号环，不动臂）→ `do_close` + `place_ring(1)` → `do_close` + `place_ring(2)` → `do_close` + `place_ring(3)` → `pick_ring(1~3)` → `do_return`（`adjust_return()` 把对齐挪的位移反向走回去，车回起点）→ `do_pose` 回识别位，循环
 - `place_ring` 自己只在末尾松爪，夹紧要单独 `do_close`（按之前把物块塞进爪里）
 - 车不自己走，手动停在色环区；不跑 `imu_init`，补光灯不亮，跟全程开灯（CCR 300）的差别要留意
-- `g_arm_step` 记当前动作号（1~11，0 = 未开始/一轮结束），调试器可看
+- `g_arm_step` 记当前动作号（1~12，0 = 未开始/一轮结束），调试器可看
 
 `nailong_grab_recognize_test` 链接 `app.c` 里的 `turntable_grab()`，要 ecbridge 在跑（下视相机，UART1/9600，视图坐标 640×480）：
 
 - 顶部 `GRAB_COLOR_1/2/3` + `GRAB_ORDER[]` 定要抓的颜色号和顺序（颜色号 1红 2黄 3蓝 4绿 5黑 6浅蓝）
 - 每只的流程：摆臂到识别位（`arm_to_recog(200)`）→ 反复发 `0x40+颜色` 等停稳 → 车微调到该物块落在视野中心 `(320,240)`（`0.461mm/px`、0.8 阻尼、±45mm 限幅、12px 容差）→ `turntable_grab()` 固定臂姿抓
 - 按键：1=摆臂到识别位+开灯，2=抓当前这只（抓完序号 +1），3=从头按 `GRAB_ORDER` 抓完全部
+- 每只抓完调 `adjust_return()`：把这只对中时挪的位移反向补回（累计在 app.c 的 `adjust_dx/dy`），车回到抓这只之前的位置
 - 结果读 `g_align_log`（8 个字）：`magic / state(0没看到 1到中心 2挪了车) / color / idx / x×10 / y×10 / errx×10(mm) / erry×10(mm)`
 
 `nailong_stack_block_test` 链接 `app.c` 里的 `stack_block()`，要 ecbridge 在跑（下视相机，UART1/9600，视图坐标 640×480）。测试暂存区码垛微调：第一轮物块压在环上、环内数字被盖住认不出环号，改用 `0x41+颜色` 找第一轮放在 2 号环位的那块，挪车把它对到标定投放像素：
 
 - 顶部 `STACK_REF_COLOR` 是第一轮放在 2 号环位上的颜色（任务码口径），默认 1（红）；`STACK_TGT_X/Y = 316/238`（= 环对中投放点 `(632,476)@1280×960` / 2）；`STACK_PX_TO_MM = 1.1806`、`STACK_ALIGN_TOL = 12px`、`STACK_STEP_GAIN = 0.8`、`STACK_STEP_MAX_MM = 45`、`STACK_SIGN_X/Y`
 - 上电先 `do_pose()`：`move_all1(-120, 1000, 200, 0, 1000, 200, 200, 13)` + `gripper_open()` + 开补光灯 + 等 800ms
-- 每按一次开关一步（`g_arm_step` 1~8）：`do_align`（先摆回识别位，再反复发 `0x40+STACK_REF_COLOR` 对到目标像素，最多 12 轮）→ `do_close` + `stack_block(1)` → `do_close` + `stack_block(2)` → `do_close` + `stack_block(3)` → `do_pose`，循环
+- 每按一次开关一步（`g_arm_step` 1~9）：`do_align`（先摆回识别位，再反复发 `0x40+STACK_REF_COLOR` 对到目标像素，最多 12 轮）→ `do_close` + `stack_block(1)` → `do_close` + `stack_block(2)` → `do_close` + `stack_block(3)` → `do_return`（`adjust_return()` 把对中挪的位移反向走回去）→ `do_pose`，循环
 - `stack_block` 自己只在末尾松爪，夹紧要单独 `do_close`（按之前把物块塞进爪里）
 - 结果读 `g_stack_log`（8 个字）：`magic(0x5354414B "STAK") / state(0没看到 1进容差 2挪了车 3超轮数) / color / x×10 / y×10 / errx×10(mm) / erry×10(mm)`
 
@@ -248,6 +249,17 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 `STACK_PX_TO_MM = 1.1806`、`STACK_ALIGN_TOL = 12`、`STACK_STEP_GAIN = 0.8`、
 `STACK_STEP_MAX_MM = 45`、`STACK_SIGN_X/Y`、`STACK_MAX_ROUNDS = 12`。
 ecbridge 收到 `0x4x` 会自动切到 GRAB 模式，码垛前不需要先发 `0x5x`。
+
+### 微调累计 / 反向补偿
+
+路线是相对开环的，视觉微调把车挪走后不补回，后面所有 route 段落点都会带着偏移（回启停区也回不准）。
+三处视觉微调（`align_block_to_center` / `align_ring2_to_drop` / `align_stack_to_drop`）里的挪车统一走
+`car_adjust_move(x, y, a, speed)`，把每步位移累加到全局 `adjust_dx` / `adjust_dy`（mm）；
+每个区域干完、进下一段 `route_run` 之前调 `adjust_return()`，用 `car_move_distance(-adjust_dx, -adjust_dy, 130, 100)`
+反向走回去并清零（`|dx|`、`|dy|` 都 < 1mm 就不走）。调用点 6 处：两轮圆盘区后、两轮粗加工区后、
+第一轮暂存区后、码垛后。注意记的是**下发的位移**，实际打滑没走够的部分补不回来。
+
+三个涉及微调的测试也共用这套：`nailong_ring_place_test`、`nailong_stack_block_test` 在 `ACTIONS` 里插了一步 `do_return`（调 `adjust_return()`），`nailong_grab_recognize_test` 每只抓完调一次；测试里自己实现的 `align_round()` 用 `extern float adjust_dx, adjust_dy` 直接累加到 app.c 的这套变量上。
 
 ## 串口协议（USART1 → 树莓派）
 

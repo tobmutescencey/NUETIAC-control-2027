@@ -40,6 +40,8 @@
 #define STACK_MAX_ROUNDS 12
 
 void stack_block(uint8_t task); /* app.c */
+extern float adjust_dx, adjust_dy; /* app.c：微调累计位移(mm) */
+void adjust_return(void);          /* app.c：反向走回去并清零 */
 
 volatile uint32_t g_arm_step;
 
@@ -172,6 +174,8 @@ static uint8_t align_round(void) {
     const float sx = clampf(ex * STACK_STEP_GAIN, -STACK_STEP_MAX_MM, STACK_STEP_MAX_MM);
     const float sy = clampf(ey * STACK_STEP_GAIN, -STACK_STEP_MAX_MM, STACK_STEP_MAX_MM);
     car_move_distance(sx, sy, 130, 100);
+    adjust_dx += sx; /* 记进 app.c 的微调累计，码完 adjust_return 补回 */
+    adjust_dy += sy;
     delay_ms1(350);
     g_stack_log.state = 2;
     return 2;
@@ -202,6 +206,12 @@ static void do_close(uint8_t arg) {
     gripper_close();
 }
 
+/* 三次码垛干完，把 do_align 微调挪的位移反向走回去，车回到起始点 */
+static void do_return(uint8_t arg) {
+    (void)arg;
+    adjust_return();
+}
+
 typedef struct {
     void (*fn)(uint8_t);
     uint8_t arg;
@@ -215,6 +225,7 @@ static const ArmAction ACTIONS[] = {
     {stack_block, 0x02},
     {   do_close,    0},
     {stack_block, 0x03},
+    { do_return,    0},
     {    do_pose,    0},
 };
 

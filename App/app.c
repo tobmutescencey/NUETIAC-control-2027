@@ -84,6 +84,18 @@ static int pkt_px(const uint8_t* p, int i) {
          + (p[i + 3] - 0x30);
 }
 
+/* 微调累计位移(mm)
+   每个区域的视觉微调都走 car_adjust_move()，把位移记到 adjust_dx/dy；
+   区域干完、进下一段 route 前调 adjust_return() 反向走回去并清零。 */
+float adjust_dx = 0;
+float adjust_dy = 0;
+
+static void car_adjust_move(float x, float y, int a, int speed) {
+    car_move_distance(x, y, a, speed);
+    adjust_dx += x;
+    adjust_dy += y;
+}
+
 /* 颜色 c 的物块还没停稳/没看到就一直等；看到就挪车把它拉到视野中心，进容差返回。 */
 /**
  * @brief    等颜色 c 停稳并把它对到视野中心（车微调）
@@ -114,7 +126,7 @@ static void align_block_to_center(uint8_t color) {
             sy = GRAB_STEP_MAX_MM;
         if (sy < -GRAB_STEP_MAX_MM)
             sy = -GRAB_STEP_MAX_MM;
-        car_move_distance(sx, sy, 130, 100);
+        car_adjust_move(sx, sy, 130, 100);
         delay_ms1(350);
     }
 }
@@ -158,14 +170,14 @@ void align_ring2_to_drop(void) {
         wait_vision_reply(0x52, 10000);   // 固定查 2 号环，不随目标环号变
         solve_ring_offset();
         if (Serial_RxPacket[8] == 0x30) { // 没看到：左右交替探 15mm
-            car_move_distance((iter % 2) ? -15.0f : 15.0f, 0, 80, 60);
+            car_adjust_move((iter % 2) ? -15.0f : 15.0f, 0, 80, 60);
             delay_ms1(300);
             continue;
         }
         if (fabsf(direct_x) <= RING_ALIGN_TOL && fabsf(direct_y) <= RING_ALIGN_TOL) {
             return;
         }
-        car_move_distance(direct_x, direct_y, 130, 100);
+        car_adjust_move(direct_x, direct_y, 130, 100);
         delay_ms1(300);
     }
 }
@@ -225,9 +237,24 @@ void align_stack_to_drop(void) {
             sy = STACK_STEP_MAX_MM;
         if (sy < -STACK_STEP_MAX_MM)
             sy = -STACK_STEP_MAX_MM;
-        car_move_distance(sx, sy, 130, 100);
+        car_adjust_move(sx, sy, 130, 100);
         delay_ms1(350);
     }
+}
+
+/**
+ * @brief    反向补偿本区域所有微调的累计位移，回到进区域时路线推定的车位
+ * @retval   无
+ */
+void adjust_return(void) {
+    if (fabsf(adjust_dx) < 1.0f && fabsf(adjust_dy) < 1.0f) {
+        adjust_dx = 0;
+        adjust_dy = 0;
+        return;
+    }
+    car_move_distance(-adjust_dx, -adjust_dy, 130, 100);
+    adjust_dx = 0;
+    adjust_dy = 0;
 }
 
 char message[] = "Hello, BT - 04 from STM32F407!\r\n";
@@ -374,6 +401,7 @@ void app_run(void) {
     gripper_open();
     //***************************到下一个区域**************************//
     // 到粗加工区
+    adjust_return(); // 圆盘区微调累计位移反向补回，回到路线推定的车位
     mypid.integral = 0;
     route_run(&rt->to_process_1);
     //****************************调整(亮度等参数)****************************//
@@ -416,6 +444,7 @@ void app_run(void) {
     move_all1(-120.0f, 1000, 200, 0, 1000, 200, 200, 13);
     gripper_open();
     //*************************到下一个区域***************************//
+    adjust_return(); // 粗加工区(对环+放+拿)微调累计位移反向补回
     mypid.integral = 0;
     route_run(&rt->to_storage_1);
     //****************************调整(亮度等参数)****************************//
@@ -451,6 +480,7 @@ void app_run(void) {
     gripper_open();
     //*************************第五部分，回到圆盘**********************//
     // 回到原料
+    adjust_return(); // 暂存区(对环+放)微调累计位移反向补回
     mypid.integral = 0;
     route_run(&rt->to_raw_2);
     //*****************************第二轮**************************//
@@ -494,6 +524,7 @@ void app_run(void) {
     gripper_open();
     //***************************到下一个区域**************************//
     // 到粗加工区
+    adjust_return(); // 第二轮圆盘区微调累计位移反向补回
     mypid.integral = 0;
     route_run(&rt->to_process_2);
     //****************************调整(亮度等参数)****************************//
@@ -534,6 +565,7 @@ void app_run(void) {
     move_all1(-120.0f, 1000, 200, 0, 1000, 200, 200, 13);
     gripper_open();
     //*************************到下一个区域***************************//
+    adjust_return(); // 第二轮粗加工区微调累计位移反向补回
     mypid.integral = 0;
     route_run(&rt->to_storage_2);
     //****************************调整(亮度等参数)****************************//
@@ -565,6 +597,7 @@ void app_run(void) {
     block_platform_set_slot(0x01);
 
     // 回到启停区
+    adjust_return(); // 码垛微调累计位移反向补回，回到正常路线点再往回跑
     move_all1(0.0f, 1000, 200, 0, 1000, 200, 64.8, 13);
     mypid.integral = 0;
     route_run(&rt->to_home);

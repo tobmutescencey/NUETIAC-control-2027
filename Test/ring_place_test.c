@@ -17,6 +17,7 @@
 void align_ring2_to_drop(void);
 void place_ring(uint8_t ring_no);
 void pick_ring(uint8_t ring_no);
+void adjust_return(void); /* app.c：反向补回微调累计位移 */
 
 volatile uint32_t g_arm_step;
 
@@ -100,6 +101,12 @@ static void do_close(uint8_t arg) {
     gripper_close();
 }
 
+/* 放/拿全干完，把 do_align 那步微调挪的位移反向走回去，车回到起始点 */
+static void do_return(uint8_t arg) {
+    (void)arg;
+    adjust_return();
+}
+
 typedef struct {
     void (*fn)(uint8_t);
     uint8_t arg;
@@ -116,6 +123,7 @@ static const ArmAction ACTIONS[] = {
     { pick_ring, 0x01},
     { pick_ring, 0x02},
     { pick_ring, 0x03},
+    { do_return,    0},
     {   do_pose,    0},
 };
 
