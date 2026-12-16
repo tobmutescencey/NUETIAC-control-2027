@@ -196,10 +196,6 @@ void app_run(void) {
     Serial_Init();         // 通讯串口1初始化，用UART1
     Switch_Init();         // 开关初始化
     imu_init();            // 使用UART2
-    /* 以前这里没设输出速率，IMU 停在出厂 10Hz：route.c 的 car_spin 开头拿“30ms 内
-       有没有新角度帧”判 IMU 活着，10Hz 下大概率没帧 → return 999 跳过转向；
-       wait_still 按 20ms 采样、60ms 不变算停稳，10Hz 下会误判停稳再补脉冲。
-       和 Test/test_move.c 的 imu_set_rate() 一样提到 100Hz。 */
     WitWriteReg(KEY, KEY_UNLOCK);
     delay_ms1(10);
     WitWriteReg(RRATE, RRATE_100HZ);
