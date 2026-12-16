@@ -1,6 +1,6 @@
+#include "imu.h"
 #include "board_hal.h"
 #include "delay.h"
-#include "imu.h"
 #include "timer.h"
 #include "uart_hal.h"                 // Device header
 #include "wit_c_sdk.h"
@@ -12,8 +12,8 @@
 #define READ_UPDATE  0x80
 
 float realbaud                     = 0;
-volatile uint32_t imu_angle_count = 0;
-volatile uint32_t imu_angle_tick = 0;
+volatile uint32_t imu_angle_count  = 0;
+volatile uint32_t imu_angle_tick   = 0;
 static volatile char s_cDataUpdate = 0, s_cCmd = 0xff;
 const uint32_t c_uiBaud[10] = {0, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600};
 static void CmdProcess(void);
@@ -87,13 +87,14 @@ static void ShowHelp(void) {
     //	printf("\r\n************************          HELP           ************************\r\n");
     //	printf("UART SEND:a\\r\\n   Acceleration calibration.\r\n");
     //	printf("UART SEND:m\\r\\n   Magnetic field calibration,After calibration send:   e\\r\\n to
-    //indicate the end\r\n"); 	printf("UART SEND:U\\r\\n   Bandwidth increase.\r\n"); 	printf("UART
-    //SEND:u\\r\\n   Bandwidth reduction.\r\n"); 	printf("UART SEND:B\\r\\n   Baud rate increased to
-    //115200.\r\n"); 	printf("UART SEND:b\\r\\n   Baud rate reduction to 9600.\r\n"); 	printf("UART
-    //SEND:R\\r\\n   The return rate increases to 10Hz.\r\n"); 	printf("UART SEND:r\\r\\n   The
-    //return rate reduction to 1Hz.\r\n"); 	printf("UART SEND:C\\r\\n   Basic return content:
-    //acceleration, angular velocity, angle, magnetic field.\r\n"); 	printf("UART SEND:c\\r\\n Return
-    //content: acceleration.\r\n"); 	printf("UART SEND:h\\r\\n   help.\r\n");
+    // indicate the end\r\n"); 	printf("UART SEND:U\\r\\n   Bandwidth increase.\r\n"); 	printf("UART
+    // SEND:u\\r\\n   Bandwidth reduction.\r\n"); 	printf("UART SEND:B\\r\\n   Baud rate
+    // increased to 115200.\r\n"); 	printf("UART SEND:b\\r\\n   Baud rate reduction to
+    // 9600.\r\n"); 	printf("UART SEND:R\\r\\n   The return rate increases to 10Hz.\r\n");
+    // printf("UART SEND:r\\r\\n   The return rate reduction to 1Hz.\r\n"); 	printf("UART
+    // SEND:C\\r\\n   Basic return content: acceleration, angular velocity, angle, magnetic
+    // field.\r\n"); 	printf("UART SEND:c\\r\\n Return content: acceleration.\r\n"); 	printf("UART
+    // SEND:h\\r\\n   help.\r\n");
     //	printf("******************************************************************************\r\n");
 }
 
@@ -216,14 +217,14 @@ void imu_scan(float* fAcc, float* fGyro, float* fAngle) {
     /* USART2 优先级高于 PID：快照期间避免一半旧帧、一半新帧。 */
     __disable_irq();
     for (int i = 0; i < 3; i++) {
-        acc[i] = sReg[AX + i];
-        gyro[i] = sReg[GX + i];
+        acc[i]   = sReg[AX + i];
+        gyro[i]  = sReg[GX + i];
         angle[i] = sReg[Roll + i];
     }
     __set_PRIMASK(primask);
     for (int i = 0; i < 3; i++) {
-        fAcc[i] = acc[i] / 32768.0f * 16.0f;
-        fGyro[i] = gyro[i] / 32768.0f * 2000.0f;
+        fAcc[i]   = acc[i] / 32768.0f * 16.0f;
+        fGyro[i]  = gyro[i] / 32768.0f * 2000.0f;
         fAngle[i] = angle[i] / 32768.0f * 180.0f;
     }
 }
@@ -231,9 +232,9 @@ void imu_scan(float* fAcc, float* fGyro, float* fAngle) {
 uint8_t imu_yaw_is_fresh(uint32_t max_age_ms) {
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    uint32_t count = imu_angle_count;
+    uint32_t count     = imu_angle_count;
     uint32_t last_tick = imu_angle_tick;
-    uint32_t now = HAL_GetTick();
+    uint32_t now       = HAL_GetTick();
     __set_PRIMASK(primask);
     return count != 0 && (uint32_t)(now - last_tick) <= max_age_ms;
 }

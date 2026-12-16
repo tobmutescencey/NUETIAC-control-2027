@@ -258,6 +258,51 @@ void adjust_return(void) {
 }
 
 char message[] = "Hello, BT - 04 from STM32F407!\r\n";
+/* 启动键按一次，返回 1 = 长按(>=1000ms)，0 = 短按(50~999ms)。
+   消抖/判档跟 Test/start.c 一套：20ms 消抖，<50ms 当抖动忽略继续等，
+   上电时已按住的那次不算（先要见到松开）。等按的时候 LED2 照旧 50ms 闪。 */
+static uint8_t wait_route_press(void) {
+    const uint32_t DEBOUNCE_MS   = 20u;
+    const uint32_t MIN_PRESS_MS  = 50u;
+    const uint32_t LONG_PRESS_MS = 1000u;
+    uint8_t level                = switch_pressed(); // 1 松开，0 按下
+    uint32_t t_change            = HAL_GetTick();
+    uint32_t t_press             = 0;
+    uint32_t t_blink             = HAL_GetTick();
+    uint8_t state                = 0;                // 0 等松开 / 1 待按 / 2 按住中
+
+    for (;;) {
+        const uint32_t now = HAL_GetTick();
+        const uint8_t cur  = switch_pressed();
+        if (cur != level) {
+            level    = cur;
+            t_change = now;
+        }
+        if (now - t_change >= DEBOUNCE_MS) {
+            if (state == 0) {
+                if (level == 1u) {
+                    state = 1;
+                }
+            } else if (state == 1) {
+                if (level == 0u) {
+                    t_press = t_change;
+                    state   = 2;
+                } else if (now - t_blink >= 50u) {
+                    t_blink = now;
+                    LED_Toggle2();
+                }
+            } else if (level == 1u) {                // 松手，按压时长定档
+                const uint32_t ms = t_change - t_press;
+                state             = 1;
+                if (ms >= MIN_PRESS_MS) {
+                    return (uint8_t)(ms >= LONG_PRESS_MS);
+                }
+            }
+        }
+        delay_ms1(1);
+    }
+}
+
 /**
  * @brief    主流程：扫任务码 → 原料区抓 3 块 → 粗加工区放 → 暂存区放 → 码垛 → 回启停区
  * @retval   无（不返回）
@@ -301,15 +346,10 @@ void app_run(void) {
 
     wait_vision_reply(0x35, 10000);
     //**************************指示灯闪烁，可以开始***************************//
-    while (switch_pressed() == 1) {
-        LED_Toggle2();
-        delay_ms1(50);
-    } // 树莓派已经准备好，按下开关即可启动
-    mypid.integral = 0;
-    WHT101_ANGLEZCali(); // 101z轴置零
-
-    /* 0x37 向 ecbridge 要路线号（1~6）；没回或回的越界都按路线 1 跑 */
-    Serial_GetRxFlag(); // 清旧帧
+    /* 先问 ecbridge 有没有用 --route N 强制路线（0x37，回数字就是强制）。
+       强制了就用它：按钮只管起跑（不分长短）、不问雷达、不跑扫描位那段；
+       回 0 = 没指定，才走 按键选启停区 + 雷达 0x71 那套。 */
+    Serial_GetRxFlag();                 // 清旧帧
     Serial_SendByte(0x37);
     uint8_t route_id = 0;
     {
@@ -323,10 +363,48 @@ void app_run(void) {
             }
         }
     }
+
+    uint8_t zone = 0;
+    if (route_id != 0) {
+        while (switch_pressed() == 1) { // --route 强制：只等起跑按键
+            LED_Toggle2();
+            delay_ms1(50);
+        }
+    } else {
+        /* 按键选启停区：长按 = 启停区2，短按 = 启停区1  */
+        zone = wait_route_press() ? 2u : 1u;
+    }
+    mypid.integral = 0;
+    WHT101_ANGLEZCali(); // 101z轴置零
+
+    if (zone != 0) {
+        /* 先按启停区跑到雷达扫描位（route_lidar_prepare，跟 4 条路线分开的），
+           到位置再问 0x71 有/无障碍，最后定路线号：
+             启停区2(长按)+true → 1    启停区2(长按)+false → 2
+             启停区1(短按)+true → 3    启停区1(短按)+false → 4 */
+        /***************************第零部分，激光雷达准备，进行路径决策*********************/
+        route_run(route_lidar_prepare(zone));
+
+        /* 到扫描位再问 ecbridge：第 9 位 '1' 有障碍，'0' 没有；没回帧按没有。 */
+        Serial_GetRxFlag(); // 清旧帧
+        Serial_SendByte(0x71);
+        uint8_t lidar_hit = 0;
+        {
+            const uint32_t t0 = HAL_GetTick();
+            while (HAL_GetTick() - t0 < 2000u) {
+                if (Serial_GetRxFlag() == 1) {
+                    lidar_hit = (uint8_t)(Serial_RxPacket[8] != 0x30);
+                    break;
+                }
+            }
+        }
+        route_id = (uint8_t)((zone == 2u ? 1u : 3u) + (lidar_hit ? 0u : 1u));
+    }
     const MissionRoute* rt = route_select(route_id);
 
     Serial_GetRxFlag();
     Serial_SendByte(0x31);
+
     //***************************第一部分，识别二维码并显示，大致移动到原料区*********************//
     // 扫二维码
     route_run(&rt->to_qr);
@@ -749,7 +827,6 @@ void pick_ring(uint8_t ring_no) {
 
 /**
  * @brief    圆盘抓取：下探 → 夹 → 抬起搬走 → 松爪
- * @param    task ：位置号 1/2/3
  * @retval   无
  */
 void turntable_grab() {
