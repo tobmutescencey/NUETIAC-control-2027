@@ -170,6 +170,66 @@ void align_ring2_to_drop(void) {
     }
 }
 
+/* ---- 码垛微调：把第一轮压在 2 号环位的那块对到投放像素（640×480 视图）----*/
+/*用 0x41+颜色找块 */
+#define STACK_TGT_X       316.0f /* = RING_CENTER (632,476)@1280×960 / 2 */
+#define STACK_TGT_Y       238.0f
+#define STACK_PX_TO_MM    1.1806f
+#define STACK_ALIGN_TOL   12.0f
+#define STACK_STEP_GAIN   0.8f
+#define STACK_STEP_MAX_MM 45.0f
+#define STACK_SIGN_X      1.0f
+#define STACK_SIGN_Y      1.0f
+#define STACK_MAX_ROUNDS  12
+
+/* 第一轮放在 2 号环位上的物块颜色 */
+static uint8_t color_on_ring2(void) {
+    for (uint8_t i = 0; i < 3; ++i) {
+        if (task[3 + i] == 2) {
+            return (uint8_t)task[i];
+        }
+    }
+    return 0;
+}
+
+/**
+ * @brief    码垛前微调：把 2 号环位上第一轮的物块对到标定投放像素
+ * @retval   无
+ */
+void align_stack_to_drop(void) {
+    delay_ms1(800); // 等车稳
+    const uint8_t color = color_on_ring2();
+    if (color == 0) {
+        return;
+    }
+    const float tol_mm = STACK_ALIGN_TOL * STACK_PX_TO_MM;
+    for (int i = 0; i < STACK_MAX_ROUNDS; ++i) {
+        if (query_block_seen(color) == 0) {
+            delay_ms1(120);
+            continue;
+        }
+        const float x  = (float)pkt_px(Serial_RxPacket, 0);
+        const float y  = (float)pkt_px(Serial_RxPacket, 4);
+        const float ex = (x - STACK_TGT_X) * STACK_PX_TO_MM * STACK_SIGN_X;
+        const float ey = (y - STACK_TGT_Y) * STACK_PX_TO_MM * STACK_SIGN_Y;
+        if (fabsf(ex) <= tol_mm && fabsf(ey) <= tol_mm) {
+            return;
+        }
+        float sx = ex * STACK_STEP_GAIN;
+        float sy = ey * STACK_STEP_GAIN;
+        if (sx > STACK_STEP_MAX_MM)
+            sx = STACK_STEP_MAX_MM;
+        if (sx < -STACK_STEP_MAX_MM)
+            sx = -STACK_STEP_MAX_MM;
+        if (sy > STACK_STEP_MAX_MM)
+            sy = STACK_STEP_MAX_MM;
+        if (sy < -STACK_STEP_MAX_MM)
+            sy = -STACK_STEP_MAX_MM;
+        car_move_distance(sx, sy, 130, 100);
+        delay_ms1(350);
+    }
+}
+
 char message[] = "Hello, BT - 04 from STM32F407!\r\n";
 /**
  * @brief    主流程：扫任务码 → 原料区抓 3 块 → 粗加工区放 → 暂存区放 → 码垛 → 回启停区
@@ -337,7 +397,7 @@ void app_run(void) {
     block_platform_set_slot(0x03);
     delay_ms1((int)lift_control(33, 2000, 240));
     // 物块平台抓物块
-    move_all(-60.0f, 1000, 200, 52, 1000, 200, 69, 13);
+    move_all(-60.0f, 1000, 200, 46, 1000, 200, 69, 13);
     gripper_close();
 
     // 色环放置第三个
@@ -479,25 +539,9 @@ void app_run(void) {
     //****************************调整(亮度等参数)****************************//
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 300);
     //********************************码垛****************************
-    while (1) {
-        wait_vision_reply((uint8_t)(0x50 + ring_of_color((uint8_t)task[6])), 10000);
-        solve_block_offset(0x02, 70.0f, 0x02);
-        car_move_distance(direct_x, direct_y, 180, 150);     // 至此第一次定标完成
-        delay_ms1(200);
-        if (Serial_RxPacket[8] != 0x30) {
-            break;
-        }
-    }
-    {
-        wait_vision_reply((uint8_t)(0x50 + ring_of_color((uint8_t)task[6])), 10000);
-        solve_block_offset(0x02, 70.0f, 0x02);
-        if (Serial_RxPacket[8] == 0x30) {
-            car_move_distance(0, 0, 70, 50);
-        } else {
-            car_move_distance(direct_x, direct_y, 180, 150); // 至此第二次定标完成
-        }
-    }
-    move_all(-60.0f, 1000, 200, 46, 1000, 200, 69, 13);      // 物块平台抓物块
+    align_stack_to_drop(); // 第一轮压在 2 号环位那块对到投放像素，车位同第一轮对齐环2
+
+    move_all(-60.0f, 1000, 200, 46, 1000, 200, 69, 13); // 物块平台抓物块
     gripper_close();
 
     // 放置第一个

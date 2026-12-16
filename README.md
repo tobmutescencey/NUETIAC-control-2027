@@ -21,7 +21,7 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 
 ## 独立测试固件（Test/）
 
-不编主流程 `App/app.c` 的 `app_run()`，单独五个固件，互不影响：
+不编主流程 `App/app.c` 的 `app_run()`，单独六个固件，互不影响：
 
 ```bash
 cmake --preset Test
@@ -33,6 +33,8 @@ cmake --build build/Test --target nailong_ring_place_test
 cmake --build build/Test --target flash_ring_place_test  # 色环对中/放置测试，入口 Test/ring_place_test.c（要视觉）
 cmake --build build/Test --target nailong_grab_recognize_test
 cmake --build build/Test --target flash_grab_recognize_test  # 圆盘识别位微调+抓取测试，入口 Test/grab_recognize_test.c（要视觉）
+cmake --build build/Test --target nailong_stack_block_test
+cmake --build build/Test --target flash_stack_block_test  # 码垛微调+码垛测试，入口 Test/stack_block_test.c（要视觉）
 cmake --build build/Test --target nailong_start_test
 cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短按测试，入口 Test/start.c
 ```
@@ -57,6 +59,14 @@ cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短�
 - 每只的流程：摆臂到识别位（`arm_to_recog(200)`）→ 反复发 `0x40+颜色` 等停稳 → 车微调到该物块落在视野中心 `(320,240)`（`0.461mm/px`、0.8 阻尼、±45mm 限幅、12px 容差）→ `turntable_grab()` 固定臂姿抓
 - 按键：1=摆臂到识别位+开灯，2=抓当前这只（抓完序号 +1），3=从头按 `GRAB_ORDER` 抓完全部
 - 结果读 `g_align_log`（8 个字）：`magic / state(0没看到 1到中心 2挪了车) / color / idx / x×10 / y×10 / errx×10(mm) / erry×10(mm)`
+
+`nailong_stack_block_test` 链接 `app.c` 里的 `stack_block()`，要 ecbridge 在跑（下视相机，UART1/9600，视图坐标 640×480）。测试暂存区码垛微调：第一轮物块压在环上、环内数字被盖住认不出环号，改用 `0x41+颜色` 找第一轮放在 2 号环位的那块，挪车把它对到标定投放像素：
+
+- 顶部 `STACK_REF_COLOR` 是第一轮放在 2 号环位上的颜色（任务码口径），默认 1（红）；`STACK_TGT_X/Y = 316/238`（= 环对中投放点 `(632,476)@1280×960` / 2）；`STACK_PX_TO_MM = 1.1806`、`STACK_ALIGN_TOL = 12px`、`STACK_STEP_GAIN = 0.8`、`STACK_STEP_MAX_MM = 45`、`STACK_SIGN_X/Y`
+- 上电先 `do_pose()`：`move_all1(-120, 1000, 200, 0, 1000, 200, 200, 13)` + `gripper_open()` + 开补光灯 + 等 800ms
+- 每按一次开关一步（`g_arm_step` 1~8）：`do_align`（先摆回识别位，再反复发 `0x40+STACK_REF_COLOR` 对到目标像素，最多 12 轮）→ `do_close` + `stack_block(1)` → `do_close` + `stack_block(2)` → `do_close` + `stack_block(3)` → `do_pose`，循环
+- `stack_block` 自己只在末尾松爪，夹紧要单独 `do_close`（按之前把物块塞进爪里）
+- 结果读 `g_stack_log`（8 个字）：`magic(0x5354414B "STAK") / state(0没看到 1进容差 2挪了车 3超轮数) / color / x×10 / y×10 / errx×10(mm) / erry×10(mm)`
 
 `nailong_start_test` 只测 PC9 启动键短按（50~999 ms → 0）/长按（≥1000 ms → 1），松手后才输出，上电已按住那次不计：
 
@@ -134,6 +144,9 @@ ecbridge 启动用 `--route N` 指定路线。
 - `imu_angle_count`：每个校验通过、含 Yaw 的帧加 1，静止时也应持续增加。
 - `imu_angle_tick`：最后一帧有效航向的 HAL 毫秒时间。航向输出建议至少 10 Hz，
   否则 50 ms 控制周期可能频繁使用旧值；保护阈值为 `pid.c` 中的 `IMU_YAW_TIMEOUT_MS`（250 ms）。
+  `app_run()` 启动时用 `WitWriteReg(RRATE, RRATE_100HZ)` 把 IMU 从出厂 10Hz 提到 100Hz
+  （`Test/test_move.c` 的 `imu_set_rate()` 同款）：10Hz 下 `car_spin()` 开头 30ms 活性检查
+  几乎每次都判没帧直接 `return 999` 跳过转向，`wait_still()` 的 60ms 停稳窗口也会误判。
 - `sReg[0x3f]`：实时原始 Yaw，换算角度为 `sReg[0x3f] * 180 / 32768`。
   `fAngle[2]`、`feedbackValue` 在 PID 执行时刷新，静止等待阶段不要仅凭它们判断串口是否收数。
 - `pid_imu_fault`：进入 PID 时没有有效航向，或 PID 运行中航向帧超时，置 1、
@@ -203,7 +216,7 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 | `turntable_grab(void)` | — | 圆盘抓取固定臂姿一整套：张爪 → 下探夹 → 抬走 → 松爪 |
 | `place_ring(uint8_t ring_no)` | 靶号 1~3 | 分派到 `place_ring1/2/3`，把夹着的块放到对应色环 |
 | `pick_ring(uint8_t ring_no)` | 靶号 1~3 | 分派到 `pick_ring1/2/3`，从色环把块拿起来放到物块平台 |
-| `stack_block(uint8_t task)` | 靶号 1~3 | 码垛，叠到那一摞上面（当前规则不用） |
+| `stack_block(uint8_t task)` | 靶号 1~3 | 码垛，叠到那一摞上面 |
 | `arm_to_recog(float tt)` | 圆台角，第一轮 200 / 第二轮 278 | 退回识别位：先 `-50` 缩杆再 `60` 伸到识别位，升降 0。相机装在爪子上，不回位看不到料盘 |
 | `arm_home(void)` | — | 上电复位：张爪 + 圆台回 77.4°。升降和推杆不动（要人工摆） |
 | `arm_reset(void)` | — | 收尾：等开关 → 张爪 → `move_all(0, ..., 68.4)` → 平台回 28° → 开 IMU 中断 → `while(1)` 停机 |
@@ -212,6 +225,7 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 | `solve_ring_offset(void)` | — | 由环心像素（1280×960）算位移，写 `direct_x` / `direct_y`；没看到（第 9 位 `'0'`）由调用方判 |
 | `align_ring2_to_drop(void)` | — | 固定发 `0x52` 问 2 号环，反复挪车直到 `\|direct_x\|`、`\|direct_y\|` ≤ `RING_ALIGN_TOL`(5mm)；没看到左右交替探 15mm；最多 12 次 / 20s |
 | `align_block_to_center(uint8_t color)` | 颜色号 1~6 | 反复发 `0x40+color` 等物块停稳，挪车把块心对到视野中心 `(320,240)`；`0.461mm/px`、0.8 阻尼、±45mm 限幅、12px 容差，进容差返回 |
+| `align_stack_to_drop(void)` | — | 码垛前微调：由 `color_on_ring2()` 查第一轮放在 2 号环位上的颜色，反复发 `0x40+颜色` 把该物块对到投放像素 `(316,238)`；先等 800ms，最多 12 轮，参数 `STACK_*` 同 `Test/stack_block_test.c` |
 | `ring_of_color(uint8_t color)` | 颜色号 1~6 | 反查它第一轮被放到几号环，返回靶号 1~3 |
 
 圆盘抓取的入口：`align_block_to_center(color)` → `grab_at_position()` → `turntable_grab()`（无参，固定臂姿）。
@@ -224,6 +238,16 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 `RING_PX_TO_MM = 0.5902778`（由原 640×480 的 316/238、1.1805555 换算），对中容差 `RING_ALIGN_TOL = 5mm`。
 `place_ring1/2/3` 的圆台角 236/200/164（= 200±36）以“2 号环对中标定投放点、圆台 200”为基准，
 所以不管这次放几号环，车都只对 2 号环。
+
+码垛（第二轮 `to_storage_2`）的微调是 `align_stack_to_drop()`：此时第一轮物块已经压在环上，
+环内数字被盖住，`0x51~0x53` 的 digitdet 认不出环号，所以不用环、用 `0x41..0x46` 找
+“第一轮压在 2 号环位上的那块”（颜色由 `color_on_ring2()` 从 `task[0..2]` + `task[3..5]` 反查，
+查不到返回 0 直接跳过），把它对到 640×480 视图里的投放像素 `STACK_TGT_X/Y = 316/238`
+（= `RING_CENTER (632,476)@1280×960` / 2），车位就和第一轮对齐环2后一致，
+后面 `stack_block(1~3)` 的臂姿不用改。常量在 `align_stack_to_drop()` 上方：
+`STACK_PX_TO_MM = 1.1806`、`STACK_ALIGN_TOL = 12`、`STACK_STEP_GAIN = 0.8`、
+`STACK_STEP_MAX_MM = 45`、`STACK_SIGN_X/Y`、`STACK_MAX_ROUNDS = 12`。
+ecbridge 收到 `0x4x` 会自动切到 GRAB 模式，码垛前不需要先发 `0x5x`。
 
 ## 串口协议（USART1 → 树莓派）
 

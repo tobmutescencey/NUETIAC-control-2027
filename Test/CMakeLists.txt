@@ -3,17 +3,20 @@
 #   nailong_pick_place_test 夹取动作测试，入口 pick_place_test.c
 #   nailong_ring_place_test 色环对中/放置测试，入口 ring_place_test.c（要视觉）
 #   nailong_grab_recognize_test 圆盘识别位物块微调测试，入口 grab_recognize_test.c（要视觉）
+#   nailong_stack_block_test 码垛微调+码垛测试，入口 stack_block_test.c（要视觉）
 #   nailong_start_test      启动键 PC9 长短按测试，入口 start.c
 # cmake --preset Test
 # cmake --build build/Test --target nailong_move_test
 # cmake --build build/Test --target nailong_pick_place_test
 # cmake --build build/Test --target nailong_ring_place_test
 # cmake --build build/Test --target nailong_grab_recognize_test
+# cmake --build build/Test --target nailong_stack_block_test
 # cmake --build build/Test --target nailong_start_test
 # cmake --build build/Test --target flash_test
 # cmake --build build/Test --target flash_pick_place_test
 # cmake --build build/Test --target flash_ring_place_test
 # cmake --build build/Test --target flash_grab_recognize_test
+# cmake --build build/Test --target flash_stack_block_test
 # cmake --build build/Test --target flash_start_test
 
 set(TEST_ROOT ${CMAKE_SOURCE_DIR})
@@ -100,6 +103,19 @@ add_executable(nailong_grab_recognize_test
 target_include_directories(nailong_grab_recognize_test PRIVATE ${TEST_INCLUDE_DIRS} ${TEST_APP}/disp)
 target_link_libraries(nailong_grab_recognize_test PRIVATE stm32cubemx STM32_Drivers m)
 
+# --- 码垛微调+码垛测试（链接 app.c 里的 stack_block）---
+add_executable(nailong_stack_block_test
+    stack_block_test.c
+    ${TEST_COMMON_SOURCES}
+    ${TEST_APP}/app.c
+    ${TEST_APP}/route.c
+    ${TEST_APP}/disp/disp.c
+    ${TEST_APP}/time_OLED.c
+    ${TEST_APP}/exti.c
+)
+target_include_directories(nailong_stack_block_test PRIVATE ${TEST_INCLUDE_DIRS} ${TEST_APP}/disp)
+target_link_libraries(nailong_stack_block_test PRIVATE stm32cubemx STM32_Drivers m)
+
 # --- 启动键（PC9）长短按测试：不编 app.c，只要 HAL + switch_io ---
 add_executable(nailong_start_test
     start.c
@@ -112,7 +128,7 @@ add_executable(nailong_start_test
 target_include_directories(nailong_start_test PRIVATE ${TEST_INCLUDE_DIRS})
 target_link_libraries(nailong_start_test PRIVATE stm32cubemx STM32_Drivers m)
 
-foreach(target nailong_move_test nailong_pick_place_test nailong_ring_place_test nailong_grab_recognize_test nailong_start_test)
+foreach(target nailong_move_test nailong_pick_place_test nailong_ring_place_test nailong_grab_recognize_test nailong_stack_block_test nailong_start_test)
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:${target}>
                 ${CMAKE_BINARY_DIR}/${target}.hex
@@ -156,6 +172,15 @@ if(OPENOCD_EXE)
                 -c "adapter speed 1000"
                 -c "program {$<TARGET_FILE:nailong_grab_recognize_test>} verify reset exit"
         DEPENDS nailong_grab_recognize_test
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        VERBATIM
+        USES_TERMINAL)
+    add_custom_target(flash_stack_block_test
+        COMMAND "${OPENOCD_EXE}" ${OPENOCD_SCRIPT_ARGS} -f "${OPENOCD_INTERFACE}"
+                -c "transport select swd" -f target/stm32f4x.cfg
+                -c "adapter speed 1000"
+                -c "program {$<TARGET_FILE:nailong_stack_block_test>} verify reset exit"
+        DEPENDS nailong_stack_block_test
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         VERBATIM
         USES_TERMINAL)
