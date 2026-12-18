@@ -346,9 +346,10 @@ void app_run(void) {
 
     wait_vision_reply(0x35, 10000);
     //**************************指示灯闪烁，可以开始***************************//
-    /* 先问 ecbridge 有没有用 --route N 强制路线（0x37，回数字就是强制）。
-       强制了就用它：按钮只管起跑（不分长短）、不问雷达、不跑扫描位那段；
-       回 0 = 没指定，才走 按键选启停区 + 雷达 0x71 那套。 */
+    /* 先问 ecbridge 有没有用 --route N 强制路线（0x37，回 1~4 就是强制）。
+       强制了：路线直接用 N，启停区跟着路线号走（1/2 = 启停区2，3/4 = 启停区1），
+       按钮只当起跑键（不分长短），跳过 0x71；扫描位那段照跑（4 条路线都从扫描位起算）。
+       回 0 = 没指定，才走 按键选启停区 + 0x71 那套。 */
     Serial_GetRxFlag();                 // 清旧帧
     Serial_SendByte(0x37);
     uint8_t route_id = 0;
@@ -356,7 +357,7 @@ void app_run(void) {
         const uint32_t t0 = HAL_GetTick();
         while (HAL_GetTick() - t0 < 2000u) {
             if (Serial_GetRxFlag() == 1) {
-                if (Serial_RxPacket[0] >= 0x31 && Serial_RxPacket[0] <= 0x36) {
+                if (Serial_RxPacket[0] >= 0x31 && Serial_RxPacket[0] <= 0x34) {
                     route_id = (uint8_t)(Serial_RxPacket[0] - 0x30);
                 }
                 break;
@@ -364,28 +365,29 @@ void app_run(void) {
         }
     }
 
-    uint8_t zone = 0;
+    uint8_t zone;
     if (route_id != 0) {
-        while (switch_pressed() == 1) { // --route 强制：只等起跑按键
+        zone = (route_id <= 2u) ? 2u : 1u; // --route 1/2 从启停区2 出发，3/4 从启停区1 出发
+        while (switch_pressed() == 1) {    // 按钮只管起跑，不分长短
             LED_Toggle2();
             delay_ms1(50);
         }
     } else {
-        /* 按键选启停区：长按 = 启停区2，短按 = 启停区1  */
+        /* 按键选启停区：长按 = 启停区2，短按 = 启停区1 */
         zone = wait_route_press() ? 2u : 1u;
     }
     mypid.integral = 0;
     WHT101_ANGLEZCali(); // 101z轴置零
 
-    if (zone != 0) {
-        /* 先按启停区跑到雷达扫描位（route_lidar_prepare，跟 4 条路线分开的），
-           到位置再问 0x71 有/无障碍，最后定路线号：
-             启停区2(长按)+true → 1    启停区2(长按)+false → 2
-             启停区1(短按)+true → 3    启停区1(短按)+false → 4 */
-        /***************************第零部分，激光雷达准备，进行路径决策*********************/
-        route_run(route_lidar_prepare(zone));
+    /* 先按启停区跑到雷达扫描位（route_lidar_prepare，跟 4 条路线分开的） */
+    /***************************第零部分，激光雷达准备，进行路径决策*********************/
+    route_run(route_lidar_prepare(zone));
 
-        /* 到扫描位再问 ecbridge：第 9 位 '1' 有障碍，'0' 没有；没回帧按没有。 */
+    if (route_id == 0) {
+        /* 没强制：到扫描位再问 ecbridge 第 9 位 '1' 有障碍，'0' 没有；没回帧按没有。
+           必须在 0x31 之前问：ecbridge 的 0x31 回帧会写进同一个 Serial_RxPacket，抢 0x71 的。
+           定路线号：启停区2(长按)+true → 1    启停区2(长按)+false → 2
+                     启停区1(短按)+true → 3    启停区1(短按)+false → 4 */
         Serial_GetRxFlag(); // 清旧帧
         Serial_SendByte(0x71);
         uint8_t lidar_hit = 0;
