@@ -1,4 +1,5 @@
 #include "board_hal.h"
+#include "disp/disp.h"
 #include "uart_hal.h"
 #include "wit_c_sdk.h"           // Device header
 
@@ -192,6 +193,10 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef* huart) {
 }
 
 void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
+    if (huart->Instance == USART6) {
+        disp_complete_uart_error(huart->ErrorCode);
+        return;
+    }
     /* 原实现靠 UART_HAL_IRQHandler 的收尾重开；改成回调里自己重开，
      * 否则一次 ORE 就永久停收。 */
     __HAL_UART_CLEAR_OREFLAG(huart);

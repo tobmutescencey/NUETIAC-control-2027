@@ -153,6 +153,9 @@ void disp_init(void) {
 }
 
 void disp_task(const int task[12]) {
+    if (g_disp_complete.state != DISP_COMPLETE_IDLE) {
+        return; // 返程后 USART6 留给完成页，避免阻塞发送与中断发送交错
+    }
     g_disp.task_valid = 0U;
     g_disp.task_drawn = 0U;
     if (task == NULL) {

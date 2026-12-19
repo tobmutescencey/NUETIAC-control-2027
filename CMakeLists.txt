@@ -60,6 +60,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     App/imu/timer.c
     App/imu/wit_c_sdk.c
     App/disp/disp.c
+    App/disp/disp_complete.c
     App/time_OLED.c
     App/LED.c
     App/exti.c
