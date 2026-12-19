@@ -303,6 +303,19 @@ static uint8_t wait_route_press(void) {
     }
 }
 
+/*按帧计数等两帧新数据（100Hz 约 20ms），超时 300ms 兜底，再读一次 sReg。 */
+static void imu_wait_zeroed(void) {
+    const uint32_t t0 = HAL_GetTick();
+    for (int n = 0; n < 2; ++n) {
+        const uint32_t c = imu_angle_count;
+        while (imu_angle_count == c && HAL_GetTick() - t0 < 300u) {
+            delay_ms1(1);
+        }
+    }
+    delay_ms1(20); // 置零那一瞬间可能还有一帧旧数据在路上
+    imu_scan(fAcc, fGyro, fAngle);
+}
+
 /**
  * @brief    主流程：扫任务码 → 原料区抓 3 块 → 粗加工区放 → 暂存区放 → 码垛 → 回启停区
  * @retval   无（不返回）
@@ -378,6 +391,7 @@ void app_run(void) {
     }
     mypid.integral = 0;
     WHT101_ANGLEZCali(); // 101z轴置零
+    imu_wait_zeroed();
 
     /* 先按启停区跑到雷达扫描位（route_lidar_prepare，跟 4 条路线分开的） */
     /***************************第零部分，激光雷达准备，进行路径决策*********************/
