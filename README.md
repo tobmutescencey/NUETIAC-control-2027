@@ -21,7 +21,7 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 
 ## 独立测试固件（Test/）
 
-以下七个独立固件均不运行比赛主流程 `app_run()`。
+不编主流程 `App/app.c` 的 `app_run()`，单独六个固件，互不影响：
 
 ```bash
 cmake --preset Test
@@ -37,8 +37,6 @@ cmake --build build/Test --target nailong_stack_block_test
 cmake --build build/Test --target flash_stack_block_test  # 码垛微调+码垛测试，入口 Test/stack_block_test.c（要视觉）
 cmake --build build/Test --target nailong_start_test
 cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短按测试，入口 Test/start.c
-cmake --build build/Test --target nailong_disp_complete_test
-cmake --build build/Test --target flash_disp_complete_test  # 串口屏完成页，入口 Test/disp_complete_test.c
 ```
 
 `nailong_pick_place_test` 链接 `app.c` 里的 `place_ring()` / `pick_ring()` / `turntable_grab()` / `stack_block()`：
@@ -75,8 +73,6 @@ cmake --build build/Test --target flash_disp_complete_test  # 串口屏完成页
 
 - 板子上烧 `flash_start_test`，按一次键后跑 `Test/read_start.sh` 用 DAPLink 读 `g_start_log` 打印累计结果（别按住键时读，读 RAM 会 halt、SysTick 停）
 - `g_start_log.results[16]` 循环存最近 16 条，`magic = 0x53544152`("STAR") 表示固件已初始化
-
-`nailong_disp_complete_test` 只使用 SysTick 和 USART6，不启动底盘或机械臂。上电检查字高和边界，显示示例任务码 2 秒后启动与比赛相同的异步发送。调试器中 `g_disp_test` 应从 `TASK_SHOWN` 经 `DRAWING` 变为 `SENT`。可直接在屏上核对两行内容，并用尺测量汉字和数字的笔画高度。
 
 ## 比赛路线
 
