@@ -114,11 +114,11 @@ typedef struct {
 
 static const ArmAction ACTIONS[] = {
     {  do_align,    0},
-    {  do_close,    0},
+    //{  do_close,    0},
     {place_ring, 0x01},
-    {  do_close,    0},
+    //{  do_close,    0},
     {place_ring, 0x02},
-    {  do_close,    0},
+    //{  do_close,    0},
     {place_ring, 0x03},
     { pick_ring, 0x01},
     { pick_ring, 0x02},

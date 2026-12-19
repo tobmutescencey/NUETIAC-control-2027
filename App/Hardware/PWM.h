@@ -7,7 +7,11 @@ typedef struct {
     float start_angle;                  // 从什么角度开始
     float target_angle;                 // 目标是旋转多少角度
     float current_angle;                // 当前的角度是多少
-    int moving_flag;                    // 插值更新标志，1: 正在运动；0: 空闲
+    // int moving_flag;                 // 插值更新标志，1: 正在运动；0: 空闲
+    // 不能是普通 int：servo_update() 在 TIM2 中断里清 0、gripper_set_angle/gripper_close/open
+    // 在主循环里 while (moving_flag != 0) 等它。Release(-Os) 下编译器按单线程推断循环内没人改它，
+    // 把条件删掉编成 `b .` 死循环（夹爪卡在 gripper_open/close 里，Debug -O0 不暴露）。
+    volatile int moving_flag;           // 跨中断共享，必须 volatile
     float t;                            // 时间变量，用于插值计算
     float time;                         // 整个插值运动所需的时间
     void (*SetServoAngle)(float angle); // 设置当前角度的函数指针

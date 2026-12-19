@@ -39,7 +39,7 @@
 #define STACK_SIGN_Y     1.0f
 #define STACK_MAX_ROUNDS 12
 
-void stack_block(uint8_t task); /* app.c */
+void stack_block(uint8_t task);    /* app.c */
 extern float adjust_dx, adjust_dy; /* app.c：微调累计位移(mm) */
 void adjust_return(void);          /* app.c：反向走回去并清零 */
 
@@ -47,7 +47,7 @@ volatile uint32_t g_arm_step;
 
 typedef struct {
     uint32_t magic;
-    uint32_t state;             /* 0 没看到/没停稳 1 进容差 2 挪了车 3 超轮数没对好 */
+    uint32_t state;                /* 0 没看到/没停稳 1 进容差 2 挪了车 3 超轮数没对好 */
     uint32_t color;
     int32_t x10;
     int32_t y10;
@@ -219,13 +219,13 @@ typedef struct {
 
 static const ArmAction ACTIONS[] = {
     {   do_align,    0},
-    {   do_close,    0},
+    //{   do_close,    0},
     {stack_block, 0x01},
-    {   do_close,    0},
+    //{   do_close,    0},
     {stack_block, 0x02},
-    {   do_close,    0},
+    //{   do_close,    0},
     {stack_block, 0x03},
-    { do_return,    0},
+    {  do_return,    0},
     {    do_pose,    0},
 };
 
