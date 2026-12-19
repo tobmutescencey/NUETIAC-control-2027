@@ -21,7 +21,7 @@
 #define RING_CENTER_X  632.0f
 #define RING_CENTER_Y  476.0f
 #define RING_PX_TO_MM  0.5902778f
-#define RING_ALIGN_TOL 5.0f       /* 对中容差(mm)：|direct_x|、|direct_y| 都进这个范围才算对好 */
+#define RING_ALIGN_TOL 4.0f       /* 对中容差(mm)：|direct_x|、|direct_y| 都进这个范围才算对好 */
 
 int acc[4];
 float direct_x         = 0;
@@ -674,7 +674,7 @@ void app_run(void) {
 
     // 回到启停区
     adjust_return(); // 码垛微调累计位移反向补回，回到正常路线点再往回跑
-    /// move_all1(0.0f, 1000, 200, 0, 1000, 200, 64.8, 13);
+    move_all1(0.0f, 1000, 200, 0, 1000, 200, 65, 13);
     mypid.integral = 0;
     route_run(&rt->to_home);
     delay_ms1(100);
@@ -690,9 +690,9 @@ void place_ring1(void) {
     move_all(-60.0f, 1000, 200, 46, 1000, 200, 69, 13);
     gripper_close();
     move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
-    move_all(-120.0f, 1000, 200, 25, 1000, 200, 236.0f, 13);
-    move_all(3.0f + 6.0f, 1000, 200, 25, 1000, 200, 236.0f, 13);
-    move_all(3.0f + 6.0f, 1000, 200, 135, 1000, 200, 236.0f, 13);
+    move_all(-120.0f, 1000, 200, 25, 1000, 200, 237.0f, 13);
+    move_all(3.0f + 6.0f, 1000, 200, 25, 1000, 200, 237.0f, 13);
+    move_all(3.0f + 6.0f, 1000, 200, 135, 1000, 200, 237.0f, 13);
 
     gripper_open();
 }
@@ -705,9 +705,9 @@ void place_ring2(void) {
     move_all(-60.0f, 1000, 200, 46, 1000, 200, 69, 13);
     gripper_close();
     move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
-    move_all(-20.0f, 1000, 200, 25, 1000, 200, 195, 13);
-    move_all(-42.0f, 1000, 200, 25, 1000, 200, 195, 13);
-    move_all(-42.0f, 1000, 200, 135, 1000, 200, 195, 13);
+    move_all(-20.0f, 1000, 200, 25, 1000, 200, 196, 13);
+    move_all(-42.0f, 1000, 200, 25, 1000, 200, 196, 13);
+    move_all(-42.0f, 1000, 200, 135, 1000, 200, 196, 13);
     gripper_open();
 }
 
@@ -720,8 +720,8 @@ void place_ring3(void) {
     move_all(-60.0f, 1000, 200, 46, 1000, 200, 69, 13);
     gripper_close();
     move_all(-60.0f, 1000, 200, 25, 1000, 200, 69, 13);
-    move_all(3.0f + 6.8f, 1000, 200, 25, 1000, 200, 164.0f - 7.4f, 13);
-    move_all(3.0f + 6.8f, 1000, 200, 135, 1000, 200, 164.0f - 7.4f, 13);
+    move_all(3.0f + 6.8f, 1000, 200, 25, 1000, 200, 164.0f - 6.4f, 13);
+    move_all(3.0f + 6.8f, 1000, 200, 135, 1000, 200, 164.0f - 6.4f, 13);
     gripper_open();
 }
 
