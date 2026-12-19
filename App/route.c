@@ -6,7 +6,7 @@
 #include <math.h>
 
 #define MM_PER_RPM_S 5.08f
-#define MOVE_RPM     100
+#define MOVE_RPM     140
 
 static float wrap180(float a) {
     while (a >= 180.0f) {
@@ -157,7 +157,7 @@ void route_run(const RouteSegment* seg) {
 }
 /* ---------------- 启停区 → 雷达扫描位 ----- */
 static const RouteStep zone1_to_lidar[] = {
-    {-170.0f, 990.0f,   0.0f, "雷达到位"},
+    {-200.0f, 990.0f,   0.0f, "雷达到位"},
     {   0.0f,   0.0f, -90.0f,         ""},
 };
 static const RouteStep zone2_to_lidar[] = {
@@ -177,14 +177,14 @@ static const RouteStep r1_to_raw_1[] = {
 static const RouteStep r1_to_process_1[] = {
     {  0.0f, -800.0f,  0.0f,             ""},
     {  0.0f,    0.0f, 90.0f,             ""},
-    {  0.0f, 1700.0f,  0.0f,             ""},
+    {  0.0f, 1660.0f,  0.0f,             ""},
     {800.0f,    0.0f,  0.0f,   "走到粗加工"},
     {  0.0f,    0.0f, 90.0f, "粗加工区干活"},
 };
 static const RouteStep r1_to_storage_1[] = {
-    {0.0f, -780.0f,   0.0f,                       ""},
+    {0.0f, -760.0f,   0.0f,                       ""},
     {0.0f,    0.0f, -90.0f,                       ""},
-    {0.0f, -840.0f,   0.0f, "到达暂存区，完成第一轮"},
+    {0.0f, -820.0f,   0.0f, "到达暂存区，完成第一轮"},
 };
 static const RouteStep r1_to_raw_2[] = {
     {-1700.0f,    0.0f,   0.0f,                           ""},
@@ -213,28 +213,28 @@ static const RouteStep r1_to_home[] = {
 static const RouteStep r2_to_qr[] = {
     {   0.0f,   0.0f,  90.0f,                      ""},
 
-    { 880.0f,   0.0f,   0.0f,                      ""},
-    {   0.0f, 840.0f,   0.0f,                      ""},
+    { 800.0f,   0.0f,   0.0f,                      ""},
+    {   0.0f, 800.0f,   0.0f,                      ""},
 
-    {-880.0f,   0.0f,   0.0f,                      ""},
+    {-750.0f,   0.0f,   0.0f,                      ""},
 
-    {   0.0f, 100.0f,   0.0f, "倒退100到二维码中心扫"},
+    // {   0.0f, 100.0f,   0.0f, "倒退100到二维码中心扫"},
     {   0.0f,   0.0f, 180.0f, "倒退100到二维码中心扫"},
 };
 static const RouteStep r2_to_raw_1[] = {
-    {  0.0f,  100.0f,   0.0f,               "到右侧路中心"},
+    // {  0.0f,  100.0f,   0.0f,               "到右侧路中心"},
 
     {  0.0f,    0.0f, 180.0f,      "倒退100到二维码中心扫"},
 
-    {850.0f,    0.0f,   0.0f,                 "走到路中心"},
+    {740.0f,    0.0f,   0.0f,                 "走到路中心"},
 
-    {  0.0f, -800.0f,   0.0f,                   "走到圆盘"},
+    {  0.0f, -780.0f,   0.0f,                   "走到圆盘"},
     {  0.0f,    0.0f, -90.0f, "逆时针90度横向准备夹取物块"},
 };
 static const RouteStep r2_to_process_1[] = {
 
     {0.0f,    0.0f, 90.0f, "逆时针90度向粗加工区"},
-    {0.0f, 1700.0f,  0.0f,                     ""},
+    {0.0f, 1600.0f,  0.0f,                     ""},
     {0.0f,    0.0f, 90.0f,         "粗加工区干活"},
 };
 static const RouteStep r2_to_storage_1[] = {
@@ -243,13 +243,13 @@ static const RouteStep r2_to_storage_1[] = {
     {0.0f, -840.0f,   0.0f, "到达暂存区，完成第一轮"},
 };
 static const RouteStep r2_to_raw_2[] = {
-    {0.0f, -880.0f,   0.0f,         ""},
+    {0.0f, -760.0f,   0.0f,         ""},
     {0.0f,    0.0f, -90.0f,         ""},
-    {0.0f, -800.0f,   0.0f, "到达圆盘"},
+    {0.0f, -820.0f,   0.0f, "到达圆盘"},
 };
 static const RouteStep r2_to_process_2[] = {
     {0.0f,    0.0f, 90.0f, "逆时针90度向粗加工区"},
-    {0.0f, 1760.0f,  0.0f,                     ""},
+    {0.0f, 1650.0f,  0.0f,                     ""},
     {0.0f,    0.0f, 90.0f,         "粗加工区干活"},
 };
 static const RouteStep r2_to_storage_2[] = {
@@ -260,8 +260,8 @@ static const RouteStep r2_to_storage_2[] = {
 static const RouteStep r2_to_home[] = {
     {  0.0f,  -880.0f,   0.0f,            ""},
     {  0.0f,     0.0f, -90.0f,            ""},
-    {  0.0f, -1790.0f,   0.0f,            ""},
-    {120.0f,  -130.0f,   0.0f, "回到启停区1"},
+    {  0.0f, -1690.0f,   0.0f,            ""},
+    {170.0f,   -60.0f,   0.0f, "回到启停区1"},
 };
 /* ---------------- 路线 3 ---------------- */
 static const RouteStep r3_to_qr[] = {
@@ -291,9 +291,9 @@ static const RouteStep r3_to_process_2[] = {
     {    0.0f, 0.0f, 180.0f, "粗加工区干活"},
 };
 static const RouteStep r3_to_storage_2[] = {
-    {0.0f, -780.0f,   0.0f,                       ""},
+    {0.0f, -760.0f,   0.0f,                       ""},
     {0.0f,    0.0f, -90.0f,                       ""},
-    {0.0f, -840.0f,   0.0f, "到达暂存区，完成第二轮"},
+    {0.0f, -800.0f,   0.0f, "到达暂存区，完成第二轮"},
 };
 static const RouteStep r3_to_home[] = {
     {    0.0f, 840.0f, 0.0f,            ""},
@@ -306,7 +306,7 @@ static const RouteStep r4_to_qr[] = {
 };
 static const RouteStep r4_to_raw_1[] = {
     {   0.0f, 840.0f,  0.0f,           ""},
-    {-860.0f,   0.0f,  0.0f,           ""},
+    {-820.0f,   0.0f,  0.0f,           ""},
     {   0.0f,   0.0f, 90.0f, "到圆盘干活"},
 };
 static const RouteStep r4_to_process_1[] = {
@@ -339,8 +339,8 @@ static const RouteStep r4_to_storage_2[] = {
 };
 static const RouteStep r4_to_home[] = {
     {    0.0f, 840.0f, 0.0f,            ""},
-    {-1700.0f,   0.0f, 0.0f,            ""},
-    { -170.0f, 170.0f, 0.0f, "回到启停区2"},
+    {-1660.0f,   0.0f, 0.0f,            ""},
+    { -210.0f, 200.0f, 0.0f, "回到启停区2"},
 };
 #define SEG(a) {(a), (int)(sizeof(a) / sizeof((a)[0]))}
 

@@ -221,7 +221,7 @@ move_all(target_pos, speed, accel, target_pos1, speed1, accel1, target, turntabl
 | `arm_to_recog(float tt)` | 圆台角，第一轮 200 / 第二轮 278 | 退回识别位：先 `-50` 缩杆再 `60` 伸到识别位，升降 0。相机装在爪子上，不回位看不到料盘 |
 | `arm_home(void)` | — | 上电复位：张爪 + 圆台回 77.4°。升降和推杆不动（要人工摆） |
 | `arm_reset(void)` | — | 收尾：等开关 → 张爪 → `move_all(0, ..., 68.4)` → 平台回 28° → 开 IMU 中断 → `while(1)` 停机 |
-| `wait_vision_reply(uint8_t message, uint16_t time)` | opcode / 时间（当前没用） | 发单字节 opcode，死等回帧，收到就返回，不判内容 |
+| `wait_vision_reply(uint8_t message, uint16_t time)` | opcode / 超时(ms)，0 = 一直等 | 发单字节 opcode 等回帧：收到返回 1，超时返回 0 并把 `Serial_RxPacket[8]` 置 `'0'`（当过旧坐标作废）；不判回帧内容。调用点：`align_ring2_to_drop` 超时直接退出对中，`0x30` 超时把第二批任务码清 0，`0x35` 忽略返回值 |
 | `solve_block_offset(uint8_t task_choose, float distance, uint8_t color)` | 0x01 转盘 / 0x02 码垛；块高 mm；颜色 | 由回帧像素算车要走的位移，写全局 `direct_x` / `direct_y` |
 | `solve_ring_offset(void)` | — | 由环心像素（1280×960）算位移，写 `direct_x` / `direct_y`；没看到（第 9 位 `'0'`）由调用方判 |
 | `align_ring2_to_drop(void)` | — | 固定发 `0x52` 问 2 号环，反复挪车直到 `\|direct_x\|`、`\|direct_y\|` ≤ `RING_ALIGN_TOL`(5mm)；没看到左右交替探 15mm；最多 12 次 / 20s |

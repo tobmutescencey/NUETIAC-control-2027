@@ -126,7 +126,7 @@ void gripper_set_angle(float target, float time) {
     delay_ms1(30);
 }
 
-void gripper_close(void) { gripper_set_angle(22.0f, 1300); }
+void gripper_close(void) { gripper_set_angle(21.5f, 300); }
 
 void gripper_open(void) { gripper_set_angle(75.0f, 300); }
 

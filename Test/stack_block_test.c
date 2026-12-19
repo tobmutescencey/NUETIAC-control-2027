@@ -24,7 +24,7 @@
 #include <math.h>
 
 /* 第一轮放在 2 号环位上的物块颜色（任务码口径：1红 2黄 3蓝 4绿 5黑 6浅蓝） */
-#define STACK_REF_COLOR 1
+#define STACK_REF_COLOR 3
 
 /* 投放像素（640×480 NUETIAC 视图坐标）= 第一轮 RING_CENTER (632,476)@1280×960 / 2 */
 #define STACK_TGT_X 316.0f
