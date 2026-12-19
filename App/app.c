@@ -687,6 +687,9 @@ void app_run(void) {
     adjust_return(); // 码垛微调累计位移反向补回，回到正常路线点再往回跑
     move_all1(0.0f, 1000, 200, 0, 1000, 200, 1, 13);
     mypid.integral = 0;
+
+    disp_complete_start(); // 异步绘制完成页，返程不等屏幕
+
     route_run(&rt->to_home);
     delay_ms1(100);
 

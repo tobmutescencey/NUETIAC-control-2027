@@ -21,7 +21,7 @@ cmake --build build/Debug --target flash     # DAPLink：编译、烧录、校�
 
 ## 独立测试固件（Test/）
 
-不编主流程 `App/app.c` 的 `app_run()`，单独六个固件，互不影响：
+以下七个独立固件均不运行比赛主流程 `app_run()`。
 
 ```bash
 cmake --preset Test
@@ -37,6 +37,8 @@ cmake --build build/Test --target nailong_stack_block_test
 cmake --build build/Test --target flash_stack_block_test  # 码垛微调+码垛测试，入口 Test/stack_block_test.c（要视觉）
 cmake --build build/Test --target nailong_start_test
 cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短按测试，入口 Test/start.c
+cmake --build build/Test --target nailong_disp_complete_test
+cmake --build build/Test --target flash_disp_complete_test  # 串口屏完成页，入口 Test/disp_complete_test.c
 ```
 
 `nailong_pick_place_test` 链接 `app.c` 里的 `place_ring()` / `pick_ring()` / `turntable_grab()` / `stack_block()`：
@@ -73,6 +75,8 @@ cmake --build build/Test --target flash_start_test       # 启动键 PC9 长短�
 
 - 板子上烧 `flash_start_test`，按一次键后跑 `Test/read_start.sh` 用 DAPLink 读 `g_start_log` 打印累计结果（别按住键时读，读 RAM 会 halt、SysTick 停）
 - `g_start_log.results[16]` 循环存最近 16 条，`magic = 0x53544152`("STAR") 表示固件已初始化
+
+`nailong_disp_complete_test` 只使用 SysTick 和 USART6，不启动底盘或机械臂。上电检查字高和边界，显示示例任务码 2 秒后启动与比赛相同的异步发送。调试器中 `g_disp_test` 应从 `TASK_SHOWN` 经 `DRAWING` 变为 `SENT`。可直接在屏上核对两行内容，并用尺测量汉字和数字的笔画高度。
 
 ## 比赛路线
 
@@ -347,7 +351,7 @@ cmake -S . -B build && cmake --build build
 
 使用之前独立 `F407_TJC_Screen_Debug` 工程的 **TJC 480×272 串口屏七段数码管绘图方式**：
 通过 `cls`、`fill` 直接画图，**不依赖屏内 `t0` 控件或字库，无需另烧屏幕界面**。
-USART6，8N1；**PC6（TX）接屏幕 RX，PC7（RX）接屏幕 TX，共地**，不启用USART6中断。
+USART6，8N1。**PC6（TX）接屏幕 RX，PC7（RX）接屏幕 TX，共地**。开机和任务码采用轮询，返程完成页使用发送中断。
 
 `MX_USART6_UART_Init()` 在 `main()` 中初始化串口。
 `disp_init()` 等屏幕启动2秒，轮询 `connect` 回传探测当前波特率，兼容旧视频程序留下的115200/921600等临时速率。
@@ -364,13 +368,26 @@ USART6，8N1；**PC6（TX）接屏幕 RX，PC7（RX）接屏幕 TX，共地**，
 上行为组1+组2，下行为组3+组4；白色数字、青色加号、黑色背景。
 每条绘图命令以三个二进制 `0xFF` 结束，不发送字符串结尾的 `NUL`。
 组1/3为抓取颜色1~6，组2/4为放置环号1~3；显示函数拒绝越界数字。
-只在初始化和收齐任务码时绘图，不在等待视觉回帧或中断中刷新；9600下任务画面发送约需2秒。
+9600 波特率下任务码画面发送约需 2 秒。
 OLED 的初始化、刷新和 PF0/PF1 配置已停用；旧 SSD1306/绘图源码保留，但不参与编译。
 
 排查空屏时先看上电占位符：有占位符而没有任务数字时，检查两帧任务码是否收齐且在合法范围。
 调试器可观察 `g_disp.baud`、`connection_confirmed`、`task_valid`、`task_drawn`、`tx_failures`。
 `connection_confirmed=1` 表示收到过屏幕握手；`task_drawn=1` 只表示主控发送完成，不证明屏幕已执行绘图。
 若原屏演示脚本主动重绘，可能覆盖临时画面；`ref_stop` 不能保证停止所有未知屏内脚本。
+
+### 返程完成页
+
+最后一次码垛及姿态调整结束后，四条路线都在 `route_run(&rt->to_home)` 前调用一次 `disp_complete_start()`。两项次数固定为 12。
+
+```text
+抓取完成次数：12
+放置完成次数：12
+```
+
+SysTick 到时挂起 USART6 中断。USART6 以优先级 (3, 3) 逐帧发送，收到发送完成回调后才推进笔画。先唤醒、恢复亮度、暂停刷新，再发送 316 条 `fill`。帧间至少留 3 ms，9600 波特率下预计约 9.5 秒。返程和 `arm_reset()` 都无需轮询或等待绘制。重复启动无效，直至复位。
+
+在调试器中查看 `g_disp_complete`。状态 `state` 依次为 `IDLE`、`WAIT`（等下一帧）、`TX`（正在发送，和 `WAIT` 交替）、`SENT`（最后一帧已发出）。`commands_sent` 只计已发完的绘图帧。`finished_ms - started_ms` 是主控耗时。单帧超过 500 ms 仍未完成或发生发送错误时，本次显示进入 `FAILED`，可查 `tx_failures`、`last_status` 和 `uart_error`。这些状态无法确认屏幕已显示，断开屏幕时主控也可能发完所有帧。
 
 ## 已知的坑
 - **`move_all` 会覆盖你传进去的第 3、5、6 参**（230 / 2000 / 240），第 8 参完全没用。想改平推加速度只能改 `push_control` 的调用点或者函数体。
